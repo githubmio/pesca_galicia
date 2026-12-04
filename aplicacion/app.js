@@ -1,0 +1,1689 @@
+/* =========================================================================
+   Pesca Galicia — app.js  (JavaScript vanilla, sin build)
+   -------------------------------------------------------------------------
+   Secciones:
+     1. Configuración y constantes
+     2. Utilidades (fechas en Europe/Madrid, geodesia, formato)
+     3. Mapa (Leaflet), marcador, GPS
+     4. Formulario (fecha, rango horario, validación)
+     5. Pesqueros guardados (localStorage)
+     6. Ajustes MeteoGalicia (API Key en localStorage)
+     7. Acceso a datos: Open-Meteo (forecast + marine), MeteoGalicia (MeteoSIX v4)
+     8. Mareas: extremos, coeficiente estimado
+     9. Astronomía (SunCalc, 0 peticiones)
+    10. Render del dashboard (bloques A–D)
+    11. Caché offline de la última consulta
+    12. Arranque + Service Worker
+
+   Convención de tiempos: todas las horas se manejan como "hora local de
+   Galicia" (Europe/Madrid) en milisegundos "naive" (Date.UTC con los
+   componentes locales). Así comparamos sin líos de husos horarios.
+   ========================================================================= */
+'use strict';
+
+/* ---------------------------------------------------------------------- */
+/* 1. CONFIGURACIÓN                                                       */
+/* ---------------------------------------------------------------------- */
+const CONFIG = {
+  center: [42.8782, -8.5448],
+  zoom: 8,
+  tz: 'Europe/Madrid',
+  mgBaseDefault: 'https://servizos.meteogalicia.gal/apiv4',
+  forecastURL: 'https://api.open-meteo.com/v1/forecast',
+  marineURL: 'https://marine-api.open-meteo.com/v1/marine',
+  timeoutMs: 12000,
+  seaRingsKm: [1, 2, 3],                          // radios de búsqueda de mar
+  seaBearings: [0, 45, 90, 135, 180, 225, 270, 315],
+  maxDays: 7,                                     // hoy + 7
+};
+
+/* Puertos patrón. springRange = carrera media en mareas vivas (m),
+   valor aproximado para estimar el coeficiente cuando la fuente no lo da.
+   Coordenadas situadas en la lámina de agua del puerto. */
+const PORTS = [
+  { name: 'Ribadeo',              lat: 43.5420, lon: -7.0380, springRange: 3.6 },
+  { name: 'Ferrol',               lat: 43.4630, lon: -8.2470, springRange: 3.5 },
+  { name: 'A Coruña',             lat: 43.3660, lon: -8.3880, springRange: 3.5 },
+  { name: 'Vilagarcía de Arousa', lat: 42.6010, lon: -8.7800, springRange: 3.4 },
+  { name: 'Marín',                lat: 42.4070, lon: -8.6960, springRange: 3.4 },
+  { name: 'Vigo',                 lat: 42.2430, lon: -8.7300, springRange: 3.3 },
+];
+
+/* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
+const APP_VERSION = '11';
+
+const LS = {
+  spots: 'pg.spots',
+  settings: 'pg.settings',
+  last: 'pg.lastQuery',
+  point: 'pg.lastPoint',
+};
+
+/* ---------------------------------------------------------------------- */
+/* 2. UTILIDADES                                                          */
+/* ---------------------------------------------------------------------- */
+const $ = (sel) => document.querySelector(sel);
+const toRad = (d) => (d * Math.PI) / 180;
+const toDeg = (r) => (r * 180) / Math.PI;
+const H = 3600 * 1000;
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Distancia ortodrómica (km) – fórmula de Haversine */
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+/** Punto destino a partir de rumbo (°) y distancia (km) */
+function destPoint(lat, lon, bearing, km) {
+  const R = 6371, d = km / R, b = toRad(bearing), p1 = toRad(lat), l1 = toRad(lon);
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return { lat: toDeg(p2), lon: toDeg(l2) };
+}
+
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+function compass(deg) {
+  if (deg == null || isNaN(deg)) return '–';
+  return COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+}
+
+function nearestPort(lat, lon) {
+  return PORTS
+    .map((p) => ({ ...p, distKm: haversineKm(lat, lon, p.lat, p.lon) }))
+    .sort((a, b) => a.distKm - b.distKm)[0];
+}
+
+/* --- Fechas en hora local de Galicia --- */
+function madridParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CONFIG.tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  return Object.fromEntries(parts.map((p) => [p.type, p.value]));
+}
+function madridToday() { const p = madridParts(); return `${p.year}-${p.month}-${p.day}`; }
+function madridHourNow() { return +madridParts().hour; }
+/** Date real → ms "naive" en hora local de Galicia */
+function toNaive(date) {
+  const p = madridParts(date);
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+}
+/** "YYYY-MM-DDTHH:MM" (formato Open-Meteo con timezone) → ms naive */
+function naiveMs(str) {
+  const [d, t = '00:00'] = str.split('T');
+  const [y, m, dd] = d.split('-').map(Number);
+  const [hh, mi] = t.split(':').map(Number);
+  return Date.UTC(y, m - 1, dd, hh, mi || 0);
+}
+const naiveHM = (ms) => new Date(ms).toISOString().slice(11, 16);
+const naiveYMD = (ms) => new Date(ms).toISOString().slice(0, 10);
+function addDays(ymd, n) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+/** Hora de un Date real formateada en hora de Galicia */
+function fmtTime(date) {
+  if (!(date instanceof Date) || isNaN(date)) return '–';
+  return date.toLocaleTimeString('es-ES', { timeZone: CONFIG.tz, hour: '2-digit', minute: '2-digit' });
+}
+function fmtDayLong(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+}
+/** MeteoSIX devuelve "2026-11-20T14:00:00+01" → Date */
+function parseMGTime(s) {
+  return new Date(String(s).replace(/([+-]\d{2})$/, '$1:00'));
+}
+const fmtNum = (v, dec = 0) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(dec).replace('.', ','));
+
+async function fetchJSON(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), CONFIG.timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status} en ${new URL(url).hostname}`);
+    return await r.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+const qs = (o) => new URLSearchParams(o).toString();
+
+let toastTimer;
+function toast(msg, ms = 3500) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), ms);
+}
+
+/* ---------------------------------------------------------------------- */
+/* 3. MAPA                                                                */
+/* ---------------------------------------------------------------------- */
+const state = { map: null, marker: null, seaMarker: null, lat: null, lon: null };
+
+function initMap() {
+  // OSM exige una cabecera Referer válida. Abriendo index.html como archivo (file://)
+  // el navegador no la envía y OSM responde 403 "Access blocked".
+  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'strict-origin-when-cross-origin',
+  });
+  // Alternativa sin clave y que no depende del Referer: mapa topográfico de Esri
+  // (CARTO ya exige API Key cuando la página se abre como archivo)
+  const esriTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Mapa © Esri y colaboradores',
+  });
+  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Imágenes © Esri',
+  });
+
+  // Desde file:// ni lo intentamos con OSM: arrancamos directamente con Esri
+  const base = location.protocol === 'file:' ? esriTopo : osm;
+  state.map = L.map('map', { zoomControl: false, layers: [base] }).setView(CONFIG.center, CONFIG.zoom);
+  L.control.layers({ 'Mapa': osm, 'Mapa topográfico': esriTopo, 'Satélite': sat }, null, { position: 'topright' }).addTo(state.map);
+
+  // Si OSM falla varias teselas seguidas (bloqueo/403), cambiamos solos a Esri
+  let osmErrors = 0;
+  osm.on('tileerror', () => {
+    if (++osmErrors === 4 && state.map.hasLayer(osm)) {
+      state.map.removeLayer(osm);
+      esriTopo.addTo(state.map);
+      toast('OpenStreetMap ha bloqueado el mapa; cambiado al mapa topográfico.');
+    }
+  });
+  osm.on('tileload', () => (osmErrors = 0));
+  L.control.zoom({ position: 'topright' }).addTo(state.map);
+
+  state.map.on('click', (e) => setPoint(e.latlng.lat, e.latlng.lng));
+
+  // Restaurar último punto elegido
+  try {
+    const p = JSON.parse(localStorage.getItem(LS.point) || 'null');
+    if (p) setPoint(p.lat, p.lon, false);
+  } catch { /* nada */ }
+}
+
+const pinIcon = () => L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [28, 28], iconAnchor: [14, 28] });
+
+function setPoint(lat, lon, pan = false) {
+  state.lat = +lat.toFixed(5);
+  state.lon = +lon.toFixed(5);
+  if (!state.marker) {
+    state.marker = L.marker([lat, lon], { draggable: true, icon: pinIcon(), keyboard: true, title: 'Punto de pesca' }).addTo(state.map);
+    state.marker.on('dragend', () => {
+      const ll = state.marker.getLatLng();
+      setPoint(ll.lat, ll.lng);
+    });
+  } else {
+    state.marker.setLatLng([lat, lon]);
+  }
+  if (state.seaMarker) { state.seaMarker.remove(); state.seaMarker = null; }
+  if (pan) state.map.setView([lat, lon], Math.max(state.map.getZoom(), 12));
+
+  const port = nearestPort(state.lat, state.lon);
+  $('#pointLabel').innerHTML =
+    `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}` +
+    `<small>Marea de referencia: ${esc(port.name)} (${fmtNum(port.distKm, 1)} km)</small>`;
+  localStorage.setItem(LS.point, JSON.stringify({ lat: state.lat, lon: state.lon }));
+  updateButtons();
+}
+
+function locateMe() {
+  if (!navigator.geolocation) return toast('Este dispositivo no tiene GPS disponible.');
+  toast('Buscando tu posición…');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => { setPoint(pos.coords.latitude, pos.coords.longitude, true); toast('Posición encontrada.'); },
+    (err) => toast(err.code === 1 ? 'Permiso de ubicación denegado. Actívalo en el navegador.' : 'No se pudo obtener la posición. Prueba en exterior.'),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+/* 4. FORMULARIO                                                          */
+/* ---------------------------------------------------------------------- */
+function initForm() {
+  const today = madridToday();
+  const selDate = $('#selDate');
+  for (let i = 0; i <= CONFIG.maxDays; i++) {
+    const ymd = addDays(today, i);
+    const label = i === 0 ? `Hoy, ${fmtDayLong(ymd)}` : i === 1 ? `Mañana, ${fmtDayLong(ymd)}` : fmtDayLong(ymd);
+    selDate.add(new Option(label.charAt(0).toUpperCase() + label.slice(1), ymd));
+  }
+  const hourOpts = (sel) => { for (let h = 0; h < 24; h++) sel.add(new Option(`${String(h).padStart(2, '0')}:00`, h)); };
+  hourOpts($('#selFrom'));
+  hourOpts($('#selTo'));
+
+  const setDefaults = () => {
+    const isToday = selDate.value === today;
+    const from = isToday ? Math.min(madridHourNow(), 22) : 6;
+    $('#selFrom').value = from;
+    $('#selTo').value = Math.min(from + 6, 23);
+    validateRange();
+  };
+  selDate.addEventListener('change', setDefaults);
+  $('#selFrom').addEventListener('change', validateRange);
+  $('#selTo').addEventListener('change', validateRange);
+  setDefaults();
+}
+
+function validateRange() {
+  const ok = +$('#selTo').value > +$('#selFrom').value;
+  $('#rangeError').hidden = ok;
+  updateButtons();
+  return ok;
+}
+function updateButtons() {
+  const hasPoint = state.lat != null;
+  const rangeOk = +$('#selTo').value > +$('#selFrom').value;
+  $('#btnQuery').disabled = !(hasPoint && rangeOk);
+  $('#btnSave').disabled = !hasPoint;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 5. PESQUEROS GUARDADOS                                                 */
+/* ---------------------------------------------------------------------- */
+const getSpots = () => { try { return JSON.parse(localStorage.getItem(LS.spots) || '[]'); } catch { return []; } };
+const setSpots = (s) => localStorage.setItem(LS.spots, JSON.stringify(s));
+
+function saveSpot() {
+  if (state.lat == null) return;
+  const name = (prompt('Nombre del pesquero:', '') || '').trim();
+  if (!name) return;
+  const spots = getSpots();
+  spots.push({ id: Date.now().toString(36), name: name.slice(0, 40), lat: state.lat, lon: state.lon });
+  setSpots(spots);
+  renderSpots();
+  toast(`Pesquero “${name}” guardado.`);
+}
+
+function renderSpots() {
+  const spots = getSpots();
+  $('#spotsWrap').hidden = spots.length === 0;
+  $('#spotsList').innerHTML = spots.map((s) => `
+    <li class="spot">
+      <button type="button" data-go="${s.id}">${esc(s.name)}</button>
+      <button type="button" class="del" data-del="${s.id}" aria-label="Borrar ${esc(s.name)}">✕</button>
+    </li>`).join('');
+}
+
+function onSpotsClick(e) {
+  const go = e.target.closest('[data-go]');
+  const del = e.target.closest('[data-del]');
+  const spots = getSpots();
+  if (go) {
+    const s = spots.find((x) => x.id === go.dataset.go);
+    if (s) setPoint(s.lat, s.lon, true);
+  } else if (del) {
+    const s = spots.find((x) => x.id === del.dataset.del);
+    if (s && confirm(`¿Borrar “${s.name}”?`)) {
+      setSpots(spots.filter((x) => x.id !== s.id));
+      renderSpots();
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 6. AJUSTES METEOGALICIA                                                */
+/* ---------------------------------------------------------------------- */
+/** Configuración del fichero externo config.js (window.PG_CONFIG) */
+function fileConfig() {
+  const c = window.PG_CONFIG || {};
+  const key = String(c.mgApiKey || '').trim();
+  return {
+    key: /^PEGA_AQUI/i.test(key) ? '' : key,        // ignora el texto de ejemplo
+    base: String(c.mgBase || CONFIG.mgBaseDefault).trim().replace(/\/+$/, ''),
+  };
+}
+/** Valores guardados en este dispositivo desde el diálogo de ajustes */
+function localConfig() {
+  try { return JSON.parse(localStorage.getItem(LS.settings) || '{}'); } catch { return {}; }
+}
+/** Prioridad: ajustes del dispositivo > config.js > valores por defecto */
+function getSettings() {
+  const f = fileConfig(), l = localConfig();
+  return {
+    key: l.key || f.key,
+    base: l.base || f.base,
+    keySource: l.key ? 'dispositivo' : f.key ? 'config.js' : null,
+  };
+}
+function openSettings() {
+  const f = fileConfig(), l = localConfig();
+  $('#inpKey').value = l.key || '';
+  $('#inpKey').placeholder = f.key ? 'Usando la clave de config.js' : 'Pega aquí tu clave';
+  $('#inpBase').value = l.base || f.base;
+  const src = getSettings().keySource;
+  $('#keySource').textContent = src === 'config.js' ? 'Clave activa: la de config.js.'
+    : src === 'dispositivo' ? 'Clave activa: la guardada en este dispositivo.'
+    : 'No hay clave: se usa solo Open-Meteo.';
+  $('#dlgSettings').showModal();
+}
+function onSettingsClose() {
+  if ($('#dlgSettings').returnValue !== 'ok') return;
+  const f = fileConfig();
+  const key = $('#inpKey').value.trim();
+  const base = $('#inpBase').value.trim().replace(/\/+$/, '');
+  // Solo se guarda lo que difiere del fichero; vacío = usar config.js
+  localStorage.setItem(LS.settings, JSON.stringify({ key, base: base && base !== f.base ? base : '' }));
+  toast(key ? 'Clave guardada en este dispositivo.' : f.key ? 'Usando la clave de config.js.' : 'Sin clave: se usará Open-Meteo.');
+}
+
+/* ---------------------------------------------------------------------- */
+/* 7. ACCESO A DATOS                                                      */
+/* ---------------------------------------------------------------------- */
+
+/** Open-Meteo Forecast: horario + resumen diario del día elegido */
+async function fetchForecast(lat, lon, date) {
+  const url = `${CONFIG.forecastURL}?` + qs({
+    latitude: lat, longitude: lon,
+    hourly: 'temperature_2m,precipitation,precipitation_probability,cloud_cover,pressure_msl,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
+    wind_speed_unit: 'kmh', timezone: CONFIG.tz, start_date: date, end_date: date,
+  });
+  const j = await fetchJSON(url);
+  return { hourly: j.hourly, daily: j.daily };
+}
+
+/** Open-Meteo Marine para uno o varios puntos (una sola petición). Devuelve array. */
+async function fetchMarine(points, date, hourly = 'wave_height,wave_direction,wave_period,sea_surface_temperature,swell_wave_height,swell_wave_direction,swell_wave_period,wind_wave_height,wind_wave_direction,wind_wave_period', range = { start: date, end: date }) {
+  const url = `${CONFIG.marineURL}?` + qs({
+    latitude: points.map((p) => p.lat.toFixed(4)).join(','),
+    longitude: points.map((p) => p.lon.toFixed(4)).join(','),
+    hourly, timezone: CONFIG.tz, start_date: range.start, end_date: range.end,
+    cell_selection: 'sea',
+  });
+  const j = await fetchJSON(url);
+  return Array.isArray(j) ? j : [j];
+}
+const hasWaves = (r) => Array.isArray(r?.hourly?.wave_height) && r.hourly.wave_height.some((v) => v != null);
+
+/**
+ * Resiliencia "punto en tierra": si el punto no tiene oleaje, prueba anillos
+ * de 1, 2 y 3 km en 8 rumbos (una petición por anillo) y se queda con el
+ * primer punto válido. Devuelve también la celda real del modelo.
+ */
+async function findMarinePoint(lat, lon, date) {
+  const first = (await fetchMarine([{ lat, lon }], date))[0];
+  if (hasWaves(first)) return pack(first, { lat, lon }, 0);
+
+  for (const km of CONFIG.seaRingsKm) {
+    const pts = CONFIG.seaBearings.map((b) => destPoint(lat, lon, b, km));
+    const res = await fetchMarine(pts, date);
+    // Entre los válidos del anillo, elegir la celda del modelo más próxima al usuario
+    const valid = res.map((r, i) => ({ r, i })).filter((x) => hasWaves(x.r));
+    if (valid.length) {
+      valid.sort((a, b) => haversineKm(lat, lon, a.r.latitude, a.r.longitude) - haversineKm(lat, lon, b.r.latitude, b.r.longitude));
+      return pack(valid[0].r, pts[valid[0].i], km);
+    }
+  }
+  return { hourly: null, shiftedKm: null };
+
+  function pack(r, queried, shiftedKm) {
+    return {
+      hourly: r.hourly,
+      shiftedKm,
+      queried,
+      cell: { lat: r.latitude, lon: r.longitude },
+      cellDistKm: haversineKm(lat, lon, r.latitude, r.longitude),
+    };
+  }
+}
+
+/** MeteoGalicia MeteoSIX v4: predicción numérica por coordenadas */
+async function fetchMGForecast(lat, lon, date, s) {
+  const url = `${s.base}/getNumericForecastInfo?` + qs({
+    coords: `${lon},${lat}`,                     // ¡MeteoSIX usa lon,lat!
+    variables: 'temperature,sky_state,precipitation_amount',
+    startTime: `${date}T00:00:00`, endTime: `${date}T23:59:59`,
+    lang: 'es', format: 'application/json', API_KEY: s.key,
+  });
+  const j = await fetchJSON(url);
+  if (j.exception) throw new Error(j.exception.message || 'MeteoGalicia rechazó la petición');
+  const out = {};
+  for (const day of j.features?.[0]?.properties?.days || []) {
+    for (const v of day.variables || []) {
+      (out[v.name] ||= []).push(...(v.values || []).map((x) => ({ t: toNaive(parseMGTime(x.timeInstant)), v: x.value })));
+    }
+  }
+  if (!out.temperature?.length) throw new Error('MeteoGalicia no devolvió datos para este punto');
+  return out;
+}
+
+/** MeteoGalicia MeteoSIX v4: mareas del puerto más cercano que ellos asignen */
+async function fetchMGTides(lat, lon, date, s) {
+  const url = `${s.base}/getTidesInfo?` + qs({
+    coords: `${lon},${lat}`,
+    startTime: `${addDays(date, -1)}T00:00:00`, endTime: `${addDays(date, 1)}T23:59:59`,
+    lang: 'es', format: 'application/json', API_KEY: s.key,
+  });
+  const j = await fetchJSON(url);
+  if (j.exception) throw new Error(j.exception.message || 'MeteoGalicia rechazó la petición');
+  const props = j.features?.[0]?.properties || {};
+  const extremes = [];
+  for (const day of props.days || []) {
+    for (const v of day.variables || []) {
+      for (const sm of v.summary || []) {
+        const st = String(sm.state || sm.id || '');
+        extremes.push({
+          type: /high|plea|alta/i.test(st) ? 'high' : 'low',
+          t: toNaive(parseMGTime(sm.timeInstant)),
+          h: Number(sm.height),
+          coef: sm.coefficient ?? sm.coef ?? null,   // si la API lo trae, se usa
+        });
+      }
+    }
+  }
+  if (!extremes.length) throw new Error('Sin mareas de MeteoGalicia');
+  extremes.sort((a, b) => a.t - b.t);
+  return { source: 'MeteoGalicia', portName: props.port?.name || null, datum: 'cero del puerto', extremes };
+}
+
+/** Respaldo de mareas: nivel del mar horario de Open-Meteo Marine en el puerto patrón */
+async function fetchOMTides(port, date) {
+  const end = addDays(date, 1) > addDays(madridToday(), CONFIG.maxDays) ? date : addDays(date, 1);
+  const r = (await fetchMarine([port], date, 'sea_level_height_msl', { start: addDays(date, -1), end }))[0];
+  const times = r?.hourly?.time || [], vals = r?.hourly?.sea_level_height_msl || [];
+  const extremes = findExtremes(times.map(naiveMs), vals);
+  if (!extremes.length) throw new Error('Sin datos de nivel del mar');
+  return { source: 'Open-Meteo (modelo)', portName: null, datum: 'nivel medio del mar', extremes };
+}
+
+/** Presión horaria en el punto desde 3 días antes (para calcular la tendencia) */
+async function fetchPressureSeries(lat, lon, date) {
+  const url = `${CONFIG.forecastURL}?` + qs({
+    latitude: lat, longitude: lon, hourly: 'pressure_msl', timezone: CONFIG.tz,
+    start_date: addDays(date, -3), end_date: date,
+  });
+  const j = await fetchJSON(url);
+  return { t: j.hourly.time.map(naiveMs), p: j.hourly.pressure_msl };
+}
+
+/** Malla de presión sobre Galicia (8 × 11 puntos, ~35 km) en una sola petición, para dibujar isobaras */
+const ISO_GRID = { lat0: 41.70, lon0: -10.00, step: 0.35, nLat: 8, nLon: 11 };
+async function fetchIsobarGrid(date) {
+  const g = ISO_GRID, lats = [], lons = [];
+  for (let r = 0; r < g.nLat; r++) {
+    for (let c = 0; c < g.nLon; c++) {
+      lats.push((g.lat0 + r * g.step).toFixed(2));
+      lons.push((g.lon0 + c * g.step).toFixed(2));
+    }
+  }
+  const url = `${CONFIG.forecastURL}?` + qs({
+    latitude: lats.join(','), longitude: lons.join(','), hourly: 'pressure_msl',
+    timezone: CONFIG.tz, start_date: date, end_date: date,
+  });
+  const j = await fetchJSON(url);
+  const arr = Array.isArray(j) ? j : [j];
+  return {
+    ...g,
+    times: arr[0].hourly.time,
+    p: arr.map((x) => x.hourly.pressure_msl.map((v) => (v == null ? null : Math.round(v * 10) / 10))),
+  };
+}
+
+/** Descarga todo en paralelo. Solo la previsión general es imprescindible. */
+async function fetchAll(q) {
+  const s = getSettings();
+  const port = nearestPort(q.lat, q.lon);
+  const useMG = !!s.key;
+
+  const [fc, marine, mgFc, tides, pressure, isobars] = await Promise.allSettled([
+    fetchForecast(q.lat, q.lon, q.date),
+    findMarinePoint(q.lat, q.lon, q.date),
+    useMG ? fetchMGForecast(q.lat, q.lon, q.date, s) : Promise.reject(new Error('sin clave')),
+    (async () => {
+      if (useMG) {
+        try { return await fetchMGTides(port.lat, port.lon, q.date, s); }
+        catch (e) { console.warn('Mareas MG:', e); }
+      }
+      return fetchOMTides(port, q.date);
+    })(),
+    fetchPressureSeries(q.lat, q.lon, q.date),
+    fetchIsobarGrid(q.date),
+  ]);
+
+  if (fc.status === 'rejected') throw fc.reason;  // sin previsión no hay consulta útil
+
+  const warnings = [];
+  if (useMG && mgFc.status === 'rejected') warnings.push(`MeteoGalicia no respondió (${mgFc.reason.message}); resumen con Open-Meteo.`);
+  if (marine.status === 'rejected') warnings.push('El servicio de oleaje no respondió.');
+  if (tides.status === 'rejected') warnings.push('No se pudieron obtener las mareas.');
+  if (pressure.status === 'rejected') warnings.push('No se pudo obtener la evolución de la presión.');
+
+  return {
+    fetchedAt: Date.now(),
+    port: { name: port.name, lat: port.lat, lon: port.lon, distKm: port.distKm, springRange: port.springRange },
+    forecast: fc.value,
+    marine: marine.status === 'fulfilled' ? marine.value : null,
+    mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
+    tides: tides.status === 'fulfilled' ? addCoefficients(tides.value, port.springRange) : null,
+    pressure: pressure.status === 'fulfilled' ? pressure.value : null,
+    isobars: isobars.status === 'fulfilled' ? isobars.value : null,
+    warnings,
+  };
+}
+
+/* ---------------------------------------------------------------------- */
+/* 8. MAREAS                                                              */
+/* ---------------------------------------------------------------------- */
+
+/** Extremos locales de una serie horaria con ajuste parabólico (precisión de minutos) */
+function findExtremes(ts, vs) {
+  const out = [];
+  for (let i = 1; i < vs.length - 1; i++) {
+    const a = vs[i - 1], b = vs[i], c = vs[i + 1];
+    if (a == null || b == null || c == null) continue;
+    const isHigh = b >= a && b > c, isLow = b <= a && b < c;
+    if (!isHigh && !isLow) continue;
+    const A = (a - 2 * b + c) / 2, B = (c - a) / 2;
+    const off = A !== 0 ? Math.max(-0.5, Math.min(0.5, -B / (2 * A))) : 0; // horas
+    const h = A !== 0 ? b - (B * B) / (4 * A) : b;
+    out.push({ type: isHigh ? 'high' : 'low', t: ts[i] + off * H, h, coef: null });
+  }
+  return out;
+}
+
+/**
+ * Coeficiente de marea ESTIMADO cuando la fuente no lo da:
+ * coef ≈ 95 · carrera / carrera media de vivas del puerto
+ * (95 = coeficiente medio de mareas vivas en la escala 20–120).
+ */
+function addCoefficients(tides, springRange) {
+  const ex = tides.extremes;
+  ex.forEach((e, i) => {
+    if (e.coef != null) { e.coefEstimated = false; return; }
+    const neighbors = [ex[i - 1], ex[i + 1]].filter((n) => n && n.type !== e.type);
+    if (!neighbors.length) return;
+    const range = Math.max(...neighbors.map((n) => Math.abs(e.h - n.h)));
+    e.coef = Math.round(Math.max(20, Math.min(120, (95 * range) / springRange)));
+    e.coefEstimated = true;
+  });
+  return tides;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 9. ASTRONOMÍA (SunCalc, sin red)                                       */
+/* ---------------------------------------------------------------------- */
+const PHASES = [
+  { max: 0.03, name: 'Luna nueva', icon: '🌑' },
+  { max: 0.22, name: 'Creciente', icon: '🌒' },
+  { max: 0.28, name: 'Cuarto creciente', icon: '🌓' },
+  { max: 0.47, name: 'Gibosa creciente', icon: '🌔' },
+  { max: 0.53, name: 'Luna llena', icon: '🌕' },
+  { max: 0.72, name: 'Gibosa menguante', icon: '🌖' },
+  { max: 0.78, name: 'Cuarto menguante', icon: '🌗' },
+  { max: 0.97, name: 'Menguante', icon: '🌘' },
+  { max: 1.01, name: 'Luna nueva', icon: '🌑' },
+];
+
+/** Date real correspondiente a una hora local naive de Galicia */
+function naiveToDate(ms) {
+  // Ajuste por diferencia de huso: probamos el offset del propio instante
+  const guess = new Date(ms);
+  const diff = toNaive(guess) - ms;
+  return new Date(ms - diff);
+}
+
+function computeAstro(q) {
+  const dayStart = naiveMs(`${q.date}T00:00`);
+  const mid = naiveToDate(dayStart + ((q.from + q.to) / 2) * H);
+  const noon = naiveToDate(dayStart + 12 * H);
+
+  const sun = SunCalc.getTimes(noon, q.lat, q.lon);
+  const ill = SunCalc.getMoonIllumination(mid);
+  const phase = PHASES.find((p) => ill.phase < p.max);
+
+  // Salida/puesta de luna: buscamos con SunCalc desde las 00:00 de Galicia
+  const moonT = SunCalc.getMoonTimes(naiveToDate(dayStart), q.lat, q.lon, false);
+
+  // Tránsitos lunares (culminación superior e inferior) muestreando cada 5 min
+  let maxAlt = -Infinity, minAlt = Infinity, tMax = null, tMin = null;
+  for (let m = 0; m < 24 * 60; m += 5) {
+    const d = naiveToDate(dayStart + m * 60000);
+    const alt = SunCalc.getMoonPosition(d, q.lat, q.lon).altitude;
+    if (alt > maxAlt) { maxAlt = alt; tMax = d; }
+    if (alt < minAlt) { minAlt = alt; tMin = d; }
+  }
+
+  // Periodos solunares (orientativos): mayores ±1 h en tránsitos, menores ±30 min en orto/ocaso lunar
+  const periods = [];
+  const add = (label, d, halfMin) => d && periods.push({ label, start: new Date(d - halfMin * 60000), end: new Date(+d + halfMin * 60000) });
+  add('Mayor', tMax, 60);
+  add('Mayor', tMin, 60);
+  add('Menor', moonT.rise, 30);
+  add('Menor', moonT.set, 30);
+  periods.sort((a, b) => a.start - b.start);
+
+  // Actividad: máxima cerca de luna nueva/llena (mareas vivas), mínima en cuartos
+  const k = Math.abs(Math.cos(2 * Math.PI * ill.phase)); // 1 en nueva/llena, 0 en cuartos
+  const activity = k > 0.8 ? 'Alta' : k > 0.4 ? 'Media' : 'Baja';
+
+  return { sun, ill, phase, moonT, periods, activity };
+}
+
+/* ---------------------------------------------------------------------- */
+/* 10. RENDER                                                             */
+/* ---------------------------------------------------------------------- */
+const WMO = {
+  0: ['Despejado', '☀️'], 1: ['Mayormente despejado', '🌤️'], 2: ['Parcialmente nuboso', '⛅'], 3: ['Cubierto', '☁️'],
+  45: ['Niebla', '🌫️'], 48: ['Niebla con escarcha', '🌫️'],
+  51: ['Llovizna débil', '🌦️'], 53: ['Llovizna', '🌦️'], 55: ['Llovizna intensa', '🌧️'],
+  56: ['Llovizna helada', '🌧️'], 57: ['Llovizna helada', '🌧️'],
+  61: ['Lluvia débil', '🌧️'], 63: ['Lluvia', '🌧️'], 65: ['Lluvia fuerte', '🌧️'],
+  66: ['Lluvia helada', '🌧️'], 67: ['Lluvia helada', '🌧️'],
+  71: ['Nieve débil', '🌨️'], 73: ['Nieve', '🌨️'], 75: ['Nieve fuerte', '❄️'], 77: ['Granizo fino', '🌨️'],
+  80: ['Chubascos', '🌦️'], 81: ['Chubascos', '🌧️'], 82: ['Chubascos fuertes', '⛈️'],
+  85: ['Chubascos de nieve', '🌨️'], 86: ['Chubascos de nieve', '🌨️'],
+  95: ['Tormenta', '⛈️'], 96: ['Tormenta con granizo', '⛈️'], 99: ['Tormenta con granizo', '⛈️'],
+};
+/* Estados del cielo de MeteoSIX (los más comunes) */
+const MG_SKY = {
+  SUNNY: ['Despejado', '☀️'], HIGH_CLOUDS: ['Nubes altas', '🌤️'], PARTLY_CLOUDY: ['Nubes y claros', '⛅'],
+  MID_CLOUDS: ['Nubes medias', '⛅'], OVERCAST: ['Cubierto', '☁️'], CLOUDY: ['Nuboso', '☁️'],
+  FOG: ['Niebla', '🌫️'], FOG_BANK: ['Bancos de niebla', '🌫️'], MIST: ['Neblina', '🌫️'],
+  SHOWERS: ['Chubascos', '🌦️'], WEAK_SHOWERS: ['Chubascos débiles', '🌦️'], OVERCAST_AND_SHOWERS: ['Cubierto con chubascos', '🌧️'],
+  DRIZZLE: ['Llovizna', '🌦️'], RAIN: ['Lluvia', '🌧️'], WEAK_RAIN: ['Lluvia débil', '🌧️'],
+  STORMS: ['Tormentas', '⛈️'], STORM_THEN_CLOUDY: ['Tormenta y nubes', '⛈️'],
+  SNOW: ['Nieve', '🌨️'], INTERMITENT_SNOW: ['Nieve intermitente', '🌨️'], MELTED_SNOW: ['Aguanieve', '🌨️'], RAIN_HAIL: ['Lluvia y granizo', '⛈️'],
+};
+
+/* Escala de color tipo Windguru (km/h). Umbrales ≈ 5 nudos */
+const WIND_SCALE = [
+  [0, '#FFFFFF', '#0A1620'], [9, '#C9F2FF', '#0A1620'], [19, '#8FE3A0', '#0A1620'],
+  [28, '#F2EE4C', '#0A1620'], [37, '#FFB347', '#0A1620'], [46, '#FF6A4D', '#0A1620'],
+  [56, '#FF3D8B', '#FFFFFF'], [65, '#B23CFF', '#FFFFFF'], [80, '#5A1FD1', '#FFFFFF'],
+];
+const WAVE_SCALE = [
+  [0, '#FFFFFF', '#0A1620'], [0.5, '#D7ECFF', '#0A1620'], [1, '#9FD0FF', '#0A1620'],
+  [1.5, '#5DADF5', '#0A1620'], [2.5, '#2E7FD9', '#FFFFFF'], [3.5, '#7B3FD1', '#FFFFFF'], [5, '#B3001B', '#FFFFFF'],
+];
+function colorFor(scale, v) {
+  if (v == null || isNaN(v)) return 'background:#EEF2F4';
+  let c = scale[0];
+  for (const s of scale) if (v >= s[0]) c = s;
+  return `background:${c[1]};color:${c[2]}`;
+}
+const BEAUFORT = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+const beaufort = (kmh) => BEAUFORT.findIndex((x) => kmh < x) === -1 ? 12 : BEAUFORT.findIndex((x) => kmh < x);
+
+/** Flecha que apunta HACIA DONDE VA el viento/ola (la dirección es "de donde viene") */
+function arrow(deg) {
+  if (deg == null || isNaN(deg)) return '–';
+  return `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${(deg + 180) % 360}deg)" aria-hidden="true"><path d="M12 2l6 12h-4v8h-4v-8H6z"/></svg>`;
+}
+
+function render(q, d, fromCache) {
+  state.lastRender = { q, d };
+  const pdfBtn = $('#btnPdf');
+  if (pdfBtn) pdfBtn.disabled = false;
+  const body = $('#resBody');
+  $('#resTitle').textContent = fmtDayLong(q.date).replace(/^./, (c) => c.toUpperCase());
+  $('#resSub').textContent = `${String(q.from).padStart(2, '0')}:00 a ${String(q.to).padStart(2, '0')}:00 en ${q.lat.toFixed(4)}, ${q.lon.toFixed(4)}`;
+
+  const banner = $('#resBanner');
+  const msgs = [];
+  if (fromCache) {
+    const when = new Date(d.fetchedAt).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' });
+    msgs.push(`Sin conexión: datos guardados el ${when}.`);
+  }
+  banner.className = 'banner';
+  banner.hidden = msgs.length === 0;
+  banner.textContent = msgs.join(' ');
+
+  clearSubMaps();
+  // Cada bloque se genera por separado: si uno falla, se avisa en su sitio
+  // y el resto del informe se muestra igualmente.
+  const blocks = [
+    ['Zona seleccionada', () => blockMap(q, d)],
+    ['Resumen del día', () => blockA(q, d)],
+    ['Lubina', () => blockLubina(q, d)],
+    ['Viento y oleaje', () => blockB(q, d)],
+    ['Mar de fondo', () => blockSwell(q, d)],
+    ['Mareas', () => blockC(q, d)],
+    ['Luna y sol', () => blockD(q)],
+    ['Batimetría', () => blockBathy()],
+    ['Isobaras', () => blockIsobars(q, d)],
+  ];
+  body.innerHTML = blocks.map(([name, fn]) => safeBlock(name, fn)).join('');
+  [['zona', initMiniMap], ['batimetría', initBathy], ['isobaras', initIsobars]].forEach(([name, fn]) => {
+    try { fn(q, d); } catch (e) { reportError(`mapa de ${name}`, e); }
+  });
+  // Casilla "Consejos": desmarcada por defecto en cada consulta
+  const chk = $('#chkTips');
+  if (chk) chk.addEventListener('change', (e) => { $('#tipsBox').hidden = !e.target.checked; });
+
+  // Marcador azul en el punto marino usado (si se desplazó)
+  if (state.seaMarker) { state.seaMarker.remove(); state.seaMarker = null; }
+  if (d.marine?.shiftedKm > 0 && d.marine.cell) {
+    state.seaMarker = L.marker([d.marine.cell.lat, d.marine.cell.lon], {
+      icon: L.divIcon({ className: '', html: '<div class="pin-sea"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }),
+      title: 'Punto de oleaje usado',
+    }).addTo(state.map);
+  }
+}
+
+/* ----- Bloque 0: zona seleccionada (vista ampliada) -----
+   Con conexión: Google Maps incrustado en vista satélite (sin API Key).
+   Sin conexión: minimapa de Leaflet con las teselas satélite que el
+   Service Worker haya guardado. Siempre: enlace que abre la app de Google Maps. */
+let miniMap = null;
+
+function blockMap(q, d) {
+  const ll = `${q.lat},${q.lon}`;
+  const embed = `https://maps.google.com/maps?q=${ll}&t=k&z=16&hl=es&output=embed`;
+  const open = `https://www.google.com/maps/search/?api=1&query=${ll}`;
+  const online = navigator.onLine;
+  const shifted = d.marine?.shiftedKm > 0 && d.marine.cell;
+
+  const view = online
+    ? `<iframe class="zone-frame" src="${embed}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+         title="Vista satélite de la zona seleccionada" allowfullscreen></iframe>`
+    : '<div id="miniMap" class="zone-frame" role="img" aria-label="Vista satélite guardada de la zona"></div>';
+
+  const note = !online
+    ? '<p class="note">Sin conexión: se muestra la imagen satélite guardada, si viste esta zona antes.</p>'
+    : shifted
+      ? `<p class="note">El oleaje se ha tomado de un punto de mar a ${fmtNum(d.marine.cellDistKm, 1)} km; lo ves en azul en el mapa principal.</p>`
+      : '';
+
+  return `
+  <section class="block">
+    <h2>Zona seleccionada <span class="src">${online ? 'Google Maps' : 'Mapa guardado'}</span></h2>
+    ${view}
+    <div class="block-inner zone-foot">
+      <span class="zone-coords">${q.lat.toFixed(5)}, ${q.lon.toFixed(5)}</span>
+      <a class="btn secondary btn-a" href="${open}" target="_blank" rel="noopener">Abrir en Google Maps</a>
+    </div>
+    ${note ? `<div class="block-inner" style="padding-top:0">${note}</div>` : ''}
+  </section>`;
+}
+
+function initMiniMap(q, d) {
+  if (miniMap) { miniMap.remove(); miniMap = null; }
+  const el = document.getElementById('miniMap');
+  if (!el) return;
+  miniMap = L.map(el, { zoomControl: false, attributionControl: true }).setView([q.lat, q.lon], 15);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Imágenes © Esri',
+  }).addTo(miniMap);
+  L.marker([q.lat, q.lon], { icon: pinIcon(), interactive: false }).addTo(miniMap);
+  if (d.marine?.shiftedKm > 0 && d.marine.cell) {
+    L.marker([d.marine.cell.lat, d.marine.cell.lon], {
+      icon: L.divIcon({ className: '', html: '<div class="pin-sea"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }),
+      interactive: false,
+    }).addTo(miniMap);
+  }
+}
+
+/* ----- Mapas secundarios (batimetría e isobaras): se rehacen en cada render ----- */
+let subMaps = [];
+function clearSubMaps() {
+  subMaps.forEach((m) => { try { m.remove(); } catch (e) { console.warn('No se pudo cerrar un mapa', e); } });
+  subMaps = [];
+}
+
+/** Ejecuta un bloque del informe; si falla, devuelve un aviso en lugar de romper todo */
+function safeBlock(name, fn) {
+  try { return fn(); }
+  catch (e) {
+    reportError(name, e);
+    return `<section class="block"><h2>${esc(name)}</h2><div class="block-inner">
+      <p class="note warn">Este bloque no se ha podido mostrar.</p>
+      <p class="note">Detalle técnico: ${esc(e && e.message ? e.message : String(e))}</p></div></section>`;
+  }
+}
+function reportError(where, e) { console.error(`[Pesca Galicia] Error en ${where}:`, e); }
+
+const ESRI = (path) => `https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`;
+const seaIcon = () => L.divIcon({ className: '', html: '<div class="pin-sea"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
+
+/* ----- Bloque Lubina: temperatura del agua, oleaje, presión y consejos ----- */
+function sparkline(ts, ps, tMark) {
+  const pts = ts.map((t, i) => [t, ps[i]]).filter((x) => x[1] != null);
+  if (pts.length < 2) return '';
+  const W = 300, Hh = 64, pad = 4;
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  let lo = Math.min(...pts.map((x) => x[1])), hi = Math.max(...pts.map((x) => x[1]));
+  if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
+  const X = (t) => pad + ((t - t0) / (t1 - t0)) * (W - 2 * pad);
+  const Y = (p) => pad + (1 - (p - lo) / (hi - lo)) * (Hh - 2 * pad);
+  const d = pts.map((x, i) => `${i ? 'L' : 'M'}${X(x[0]).toFixed(1)},${Y(x[1]).toFixed(1)}`).join('');
+  const ref = lo < 1013 && hi > 1013 ? `<line x1="0" x2="${W}" y1="${Y(1013)}" y2="${Y(1013)}" class="sp-ref"/>` : '';
+  const mark = tMark >= t0 && tMark <= t1 ? `<line x1="${X(tMark)}" x2="${X(tMark)}" y1="0" y2="${Hh}" class="sp-mark"/>` : '';
+  return `<figure class="spark">
+    <svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img" aria-label="Evolución de la presión en los 3 días previos">
+      ${ref}<path d="${d}" class="sp-line"/>${mark}
+    </svg>
+    <figcaption><span>${fmtNum(lo)}–${fmtNum(hi)} hPa · 3 días previos y día elegido</span><span>| = inicio de tu salida${ref ? ' · - - 1013 hPa' : ''}</span></figcaption>
+  </figure>`;
+}
+
+function blockLubina(q, d) {
+  const dayStart = naiveMs(`${q.date}T00:00`);
+  const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
+  const mh = d.marine?.hourly;
+
+  const sst = [], waves = [];
+  (mh?.time || []).forEach((t, i) => {
+    const ms = naiveMs(t);
+    if (ms < r0 || ms > r1) return;
+    if (mh.sea_surface_temperature?.[i] != null) sst.push(mh.sea_surface_temperature[i]);
+    if (mh.wave_height?.[i] != null) waves.push(mh.wave_height[i]);
+  });
+  const sstAvg = sst.length ? sst.reduce((a, b) => a + b, 0) / sst.length : null;
+  const wMax = waves.length ? Math.max(...waves) : null;
+
+  const T = LUBINA.temperature(sstAvg);
+  const W = LUBINA.waves(wMax);
+  const P = d.pressure ? LUBINA.pressure(d.pressure.t, d.pressure.p, r0) : null;
+
+  // Complementos con las mareas del día
+  let wExtra = '';
+  if (W && d.tides) {
+    const ex = d.tides.extremes;
+    const lows = ex.filter((e) => e.type === 'low' && naiveYMD(e.t) === q.date);
+    if (W.level === 'calm') {
+      const wins = lows.map((lo) => {
+        const hi = ex.find((e) => e.type === 'high' && e.t > lo.t);
+        return hi ? `${naiveHM(lo.t - 2 * H)} – ${naiveHM(hi.t + 2 * H)}` : null;
+      }).filter(Boolean);
+      if (wins.length) wExtra = `Ventana ese día: <b>${wins.join('</b> y <b>')}</b>`;
+    } else if (W.level === 'big' && lows.length) {
+      wExtra = `Bajamares a evitar: <b>${lows.map((e) => naiveHM(e.t)).join('</b> y <b>')}</b>`;
+    }
+  }
+
+  const verdict = (label, value, res, extra = '') => `
+    <div class="verdict v-${res ? res.level : 'none'}">
+      <div class="v-head"><span class="v-label">${label}</span><span class="v-val">${value}</span></div>
+      <p class="v-text">${res ? esc(res.text) : 'Sin datos para tu horario.'}</p>
+      ${extra ? `<p class="v-extra">${extra}</p>` : ''}
+    </div>`;
+
+  let pressureHtml;
+  if (P) {
+    const sign = P.d6 > 0 ? '+' : P.d6 < 0 ? '−' : '';
+    pressureHtml = `
+    <div class="verdict v-${P.level}">
+      <div class="v-head"><span class="v-label">Presión</span><span class="v-val">${fmtNum(P.p0)} hPa</span></div>
+      <p class="v-text">${esc(P.title)}</p>
+      <p class="v-extra">${sign}${fmtNum(Math.abs(P.d6), 1)} hPa en las 6 h previas a las ${String(q.from).padStart(2, '0')}:00${P.key === 'highStable' || P.key === 'highNew' ? ` · ${P.highHours} h seguidas por encima de ${LUBINA.pressureCuts.high} hPa` : ''}</p>
+      ${sparkline(d.pressure.t.filter((t) => t >= r0 - 72 * H), d.pressure.p.slice(-d.pressure.t.filter((t) => t >= r0 - 72 * H).length), r0)}
+      <p class="p-summary">${esc(P.summary)}</p>
+      <p class="p-behaviour"><b>Comportamiento:</b> ${esc(P.behaviour)}</p>
+      <p class="p-how-title"><b>Cómo pescarlas:</b></p>
+      <ul class="p-how">${P.how.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>`;
+  } else {
+    pressureHtml = verdict('Presión', '–', null);
+  }
+
+  return `
+  <section class="block">
+    <h2>Lubina <span class="src">Orientativo</span></h2>
+    <div class="block-inner lubina">
+      ${verdict('Agua', sstAvg != null ? `${fmtNum(sstAvg, 1)} °C` : '–', T)}
+      ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}
+      ${pressureHtml}
+      <label class="tips-toggle"><input type="checkbox" id="chkTips"> Consejos</label>
+      <div id="tipsBox" class="tips" hidden>${LUBINA.TIPS_HTML}</div>
+    </div>
+  </section>`;
+}
+
+/* ----- Bloque Mar de fondo -----
+   Separa el oleaje en mar de fondo (swell: olas largas generadas lejos) y
+   mar de viento (olas cortas generadas por el viento local), y estima si
+   habrá mar de fondo, cuánta, cómo entra en la costa y qué implica.
+   Datos: Open-Meteo Marine (swell_wave_* y wind_wave_*). */
+const SWELL = {
+  minHeight: 0.3,   // m: por debajo, el mar de fondo es inapreciable
+  minPeriod: 8,     // s: por debajo, son olas de viento, no mar de fondo
+  classes: [        // por altura del mar de fondo (m)
+    { max: 0.8, name: 'Débil', level: 1 },
+    { max: 1.5, name: 'Moderada', level: 2 },
+    { max: 2.5, name: 'Fuerte', level: 3 },
+    { max: 4.0, name: 'Muy fuerte', level: 4 },
+    { max: Infinity, name: 'Temporal', level: 5 },
+  ],
+};
+
+const angDiff = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+function circMean(degs) {
+  const v = degs.filter((x) => x != null);
+  if (!v.length) return null;
+  const s = v.reduce((a, d) => a + Math.sin(toRad(d)), 0), c = v.reduce((a, d) => a + Math.cos(toRad(d)), 0);
+  return (toDeg(Math.atan2(s, c)) + 360) % 360;
+}
+/** Potencia del oleaje en aguas profundas (kW por metro de frente de ola) */
+const wavePower = (h, t) => 0.49 * h * h * t;
+/** Altura aproximada de rompiente en playa expuesta (fórmula de Komar y Gaillard) */
+const breakerHeight = (h, t) => 0.39 * Math.pow(9.81, 0.2) * Math.pow(t * h * h, 0.4);
+
+/** Orientación aproximada de la costa gallega según la zona */
+function coastFacing(lat, lon) {
+  if (lat > 42.85 && lon < -8.6) return { deg: 300, name: 'Costa da Morte y golfo Ártabro occidental, abierta al noroeste' };
+  if (lat > 43.25) return { deg: 0, name: 'costa norte, abierta al norte' };
+  return { deg: 270, name: 'costa oeste y Rías Baixas, abierta al oeste' };
+}
+
+function blockSwell(q, d) {
+  const head = '<h2>Mar de fondo <span class="src">Open-Meteo Marine · análisis propio</span></h2>';
+  const mh = d.marine?.hourly;
+  if (!mh || !mh.swell_wave_height) {
+    return `<section class="block">${head}<div class="block-inner"><p class="note warn">${mh ? 'Esta consulta es de una versión anterior: vuelve a consultar para ver el análisis de mar de fondo.' : 'Sin datos de oleaje para este punto.'}</p></div></section>`;
+  }
+
+  const dayStart = naiveMs(`${q.date}T00:00`);
+  const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
+  const rows = mh.time.map((t, i) => ({
+    t: naiveMs(t), hh: t.slice(11, 13),
+    hs: mh.swell_wave_height[i], ts: mh.swell_wave_period?.[i], ds: mh.swell_wave_direction?.[i],
+    hw: mh.wind_wave_height?.[i], tw: mh.wind_wave_period?.[i], dw: mh.wind_wave_direction?.[i],
+    h: mh.wave_height?.[i],
+  })).filter((r) => naiveYMD(r.t) === q.date);
+  const inR = rows.filter((r) => r.t >= r0 && r.t <= r1 && r.hs != null);
+  if (!inR.length) return `<section class="block">${head}<div class="block-inner"><p class="note warn">El modelo no da mar de fondo para tu horario.</p></div></section>`;
+
+  // --- Estadísticos en tu horario ---
+  const peak = inR.reduce((a, b) => (b.hs > a.hs ? b : a));
+  const hs = peak.hs, ts = peak.ts ?? 0;
+  const ds = circMean(inR.map((r) => r.ds));
+  const hwMax = Math.max(0, ...inR.map((r) => r.hw ?? 0));
+  const twAvg = inR.filter((r) => r.tw != null).reduce((a, r, _, arr) => a + r.tw / arr.length, 0);
+  const dw = circMean(inR.map((r) => r.dw));
+  const share = hs * hs / (hs * hs + hwMax * hwMax || 1);   // fracción de energía del mar de fondo
+  const first = inR[0], last = inR[inR.length - 1];
+  const trendD = last.hs - first.hs;
+  const dayPeak = rows.filter((r) => r.hs != null).reduce((a, b) => (b.hs > a.hs ? b : a), rows[0]);
+
+  // --- ¿Hay mar de fondo? ¿Cuánta? ---
+  const present = hs >= SWELL.minHeight && ts >= SWELL.minPeriod;
+  let cls = SWELL.classes.find((c) => hs < c.max);
+  let level = cls.level, periodNote = '';
+  if (present && ts >= 14) { level = Math.min(5, level + 1); periodNote = 'El periodo largo (14 s o más) la hace más potente de lo que indica su altura: sube un escalón.'; }
+  else if (present && ts < 10) { level = Math.max(1, level - 1); periodNote = 'El periodo corto (menos de 10 s) le resta fuerza: baja un escalón.'; }
+  const finalCls = SWELL.classes.find((c) => c.level === level);
+  const power = wavePower(hs, ts);
+  const hb = breakerHeight(hs, ts);
+  const hmax = 1.8 * (peak.h ?? hs);
+
+  let verdict, vClass;
+  if (!present) { verdict = 'No habrá mar de fondo significativa'; vClass = 'v-good'; }
+  else if (level === 1) { verdict = 'Habrá mar de fondo, pero poca (débil)'; vClass = 'v-good'; }
+  else if (level === 2) { verdict = 'Habrá mar de fondo moderada: ni poca ni mucha'; vClass = 'v-good'; }
+  else if (level === 3) { verdict = 'Habrá bastante mar de fondo: fuerte'; vClass = 'v-fair'; }
+  else { verdict = `Habrá mucha mar de fondo: ${finalCls.name.toLowerCase()}`; vClass = 'v-bad'; }
+
+  const powerTxt = power < 5 ? 'poca energía' : power < 20 ? 'energía moderada' : power < 50 ? 'mucha energía' : 'energía muy alta';
+  const periodTxt = ts < 10 ? 'corto' : ts < 13 ? 'medio' : ts < 16 ? 'largo' : 'muy largo';
+
+  // --- Cómo entra en la costa ---
+  const coast = coastFacing(q.lat, q.lon);
+  let exposure = '';
+  if (ds != null) {
+    const a = angDiff(ds, coast.deg);
+    exposure = a < 35 ? 'entra <b>de frente</b>: las playas y puntas expuestas la reciben de lleno'
+      : a < 70 ? 'entra <b>oblicua</b>: llega con algo menos de fuerza y genera corriente a lo largo de la playa'
+      : a < 100 ? 'entra <b>casi paralela</b> a la costa: pierde mucha fuerza al llegar, salvo en cabos y puntas'
+      : 'viene de tierra adentro respecto a esta costa: <b>apenas entrará</b>';
+  }
+  const insideRia = d.marine?.cellDistKm > 2 || d.marine?.shiftedKm > 0;
+
+  // --- Evolución ---
+  const trendTxt = trendD >= 0.3 ? `<b>creciendo</b> durante tu horario (de ${fmtNum(first.hs, 1)} a ${fmtNum(last.hs, 1)} m)`
+    : trendD <= -0.3 ? `<b>bajando</b> durante tu horario (de ${fmtNum(first.hs, 1)} a ${fmtNum(last.hs, 1)} m)`
+    : `<b>estable</b> durante tu horario (alrededor de ${fmtNum(hs, 1)} m)`;
+
+  // --- Mezcla con el mar de viento ---
+  let mixTxt = share > 0.65 ? 'Domina el <b>mar de fondo</b>: ola ordenada, en series, con calma entre ellas.'
+    : share < 0.35 ? 'Domina el <b>mar de viento</b>: ola corta y desordenada, generada por el viento local.'
+    : 'Hay <b>mar mixta</b>: mar de fondo y mar de viento con peso parecido.';
+  if (hwMax >= 0.5 && ds != null && dw != null && angDiff(ds, dw) > 45) {
+    mixTxt += ` Además, el mar de viento (de ${compass(dw)}) cruza al de fondo (de ${compass(ds)}): <b>mar cruzada</b>, más incómoda e imprevisible en rocas.`;
+  }
+
+  // --- Consecuencias para la pesca y la seguridad ---
+  const tips = [];
+  if (!present) {
+    tips.push('Mar sin fondo: aguas más claras y tranquilas. La lubina estará más desconfiada; busca espumas de viento, corrientes de marea o pesca con poca luz.');
+  } else {
+    if (level <= 2 && ts >= 8 && ts <= 12) tips.push('Buen escenario para lubina: un mar de fondo moderado genera aguas blancas y oxigenadas en playas y puntas expuestas.');
+    if (ts > 12) tips.push(`Periodo ${periodTxt}: las series llegan espaciadas y rompen con más fuerza y más lejos de la orilla. Fuera del rango ideal de 6–8 s de los consejos: mejor playas medianas o resguardadas.`);
+    if (level >= 3) tips.push('Con este mar de fondo, las playas grandes y abiertas tendrán resaca y corrientes fuertes: busca playas pequeñas, ensenadas o el interior de las rías.');
+    if (hs >= 1.5 && ts >= 12) tips.push(`<b>Peligro en rocas y espigones:</b> cada cierto tiempo entran series de olas mucho mayores que la media (la ola máxima probable ronda los ${fmtNum(hmax, 1)} m). No pesques en roca baja ni de espaldas al mar.`);
+    if (trendD >= 0.3) tips.push('Al ir creciendo, la última parte de tu salida será la más exigente: ten prevista una retirada segura.');
+  }
+  if (insideRia) tips.push('Tu punto está dentro de una ría o junto a la costa: allí el mar de fondo llega muy atenuado respecto a estos valores de mar abierto.');
+
+  // --- Gráfica del día: oleaje total y mar de fondo, con tu horario sombreado ---
+  const chart = swellChart(rows, r0, r1);
+
+  return `
+  <section class="block">
+    ${head}
+    <div class="block-inner swell">
+      <div class="verdict ${vClass}">
+        <div class="v-head"><span class="v-label">Mar de fondo</span><span class="v-val">${fmtNum(hs, 1)} m · ${fmtNum(ts)} s</span></div>
+        <p class="v-text">${verdict}</p>
+        <p class="v-extra">Máximo en tu horario a las ${peak.hh}:00, de ${compass(ds)}${periodNote ? `. ${periodNote}` : ''}</p>
+      </div>
+
+      <dl class="swell-grid">
+        <div><dt>Altura de fondo</dt><dd>${fmtNum(hs, 1)} m</dd></div>
+        <div><dt>Periodo</dt><dd>${fmtNum(ts)} s <small>(${periodTxt})</small></dd></div>
+        <div><dt>Viene del</dt><dd>${arrow(ds)} ${compass(ds)}</dd></div>
+        <div><dt>Energía</dt><dd>${fmtNum(power)} kW/m <small>(${powerTxt})</small></dd></div>
+        <div><dt>Rompiente aprox.</dt><dd>${fmtNum(hb, 1)} m <small>(playa expuesta)</small></dd></div>
+        <div><dt>Mar de viento</dt><dd>${fmtNum(hwMax, 1)} m · ${fmtNum(twAvg)} s</dd></div>
+      </dl>
+
+      ${chart}
+
+      <h3 class="swell-h">Cómo será</h3>
+      <ul class="swell-list">
+        <li>Evolución: ${trendTxt}. El pico del día es a las <b>${dayPeak.hh}:00</b> con ${fmtNum(dayPeak.hs, 1)} m.</li>
+        <li>${mixTxt}</li>
+        ${exposure ? `<li>En esta zona (${coast.name}, orientación aproximada) el mar de fondo del ${compass(ds)} ${exposure}.</li>` : ''}
+      </ul>
+
+      <h3 class="swell-h">Qué significa para ti</h3>
+      <ul class="swell-list">${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+
+      <p class="note">Escala usada: menos de 0,3 m inapreciable · hasta 0,8 m débil · 0,8–1,5 m moderada · 1,5–2,5 m fuerte · 2,5–4 m muy fuerte · más de 4 m temporal; el periodo sube o baja un escalón. Valores de mar abierto del modelo (celda de varios km); la rompiente es una estimación para playas expuestas.</p>
+    </div>
+  </section>`;
+}
+
+function swellChart(rows, r0, r1) {
+  const pts = rows.filter((r) => r.hs != null || r.h != null);
+  if (pts.length < 2) return '';
+  const W = 320, Hh = 110, padL = 26, padB = 16, padT = 6;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const top = Math.max(1, ...pts.map((r) => Math.max(r.h ?? 0, r.hs ?? 0))) * 1.15;
+  const X = (t) => padL + ((t - t0) / (t1 - t0)) * (W - padL - 4);
+  const Y = (v) => padT + (1 - v / top) * (Hh - padT - padB);
+  const line = (key) => pts.filter((r) => r[key] != null).map((r, i) => `${i ? 'L' : 'M'}${X(r.t).toFixed(1)},${Y(r[key]).toFixed(1)}`).join('');
+  const area = `${line('hs')}L${X(t1).toFixed(1)},${Y(0)}L${X(t0).toFixed(1)},${Y(0)}Z`;
+  const ticks = [0, 6, 12, 18].map((hh) => {
+    const t = t0 + hh * H;
+    return `<text x="${X(t)}" y="${Hh - 3}" class="sw-tick" text-anchor="middle">${String(hh).padStart(2, '0')}h</text>`;
+  }).join('');
+  const yt = [0, top / 2, top].map((v) => `<text x="${padL - 4}" y="${Y(v) + 3}" class="sw-tick" text-anchor="end">${fmtNum(v, 1)}</text>`).join('');
+  return `<figure class="swell-chart">
+    <svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Evolución del mar de fondo y del oleaje total durante el día">
+      <rect x="${X(Math.max(r0, t0))}" y="${padT}" width="${Math.max(0, X(Math.min(r1, t1)) - X(Math.max(r0, t0)))}" height="${Hh - padT - padB}" class="sw-range"/>
+      <path d="${area}" class="sw-area"/>
+      <path d="${line('h')}" class="sw-total"/>
+      ${ticks}${yt}
+    </svg>
+    <figcaption><span><i class="k k-area"></i>Mar de fondo (m)</span><span><i class="k k-total"></i>Oleaje total</span><span><i class="k k-range"></i>Tu horario</span></figcaption>
+  </figure>`;
+}
+
+/* ----- Bloque Batimetría (EMODnet, gratuito y sin clave) ----- */
+const EMODNET_WMS = 'https://ows.emodnet-bathymetry.eu/wms';
+
+function blockBathy() {
+  const legend = `${EMODNET_WMS}?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&layer=emodnet:mean_multicolour`;
+  return `
+  <section class="block">
+    <h2>Batimetría <span class="src">EMODnet Bathymetry</span></h2>
+    <div id="bathyMap" class="zone-frame bathy" role="img" aria-label="Mapa de profundidades de la zona"></div>
+    <div class="block-inner">
+      <p id="bathyDepth" class="depth">Profundidad en tu punto: consultando…</p>
+      <button id="btnSondas" class="btn secondary btn-sondas" type="button">Mostrar profundidades en el mapa</button>
+      <details class="bathy-legend">
+        <summary>Escala de colores</summary>
+        <img src="${legend}" alt="Escala de colores de profundidad de EMODnet" loading="lazy" onerror="this.closest('details').remove()">
+      </details>
+      <p class="note">Toca el mapa para ver la profundidad en cualquier sitio. El botón coloca 25 sondas en la zona que estés viendo, como en una carta náutica. La resolución de EMODnet es de unos 115 m: sirve para ver canales, bajos y caídas, pero no el detalle de la rompiente (30 cm – 1 m).</p>
+    </div>
+  </section>`;
+}
+
+async function depthAt(lat, lon) {
+  const j = await fetchJSON(`https://rest.emodnet-bathymetry.eu/depth_sample?geom=POINT(${lon.toFixed(5)} ${lat.toFixed(5)})`);
+  const v = j?.avg ?? j?.smoothed ?? null;
+  return v == null || isNaN(v) ? null : Math.abs(Number(v));
+}
+const fmtDepth = (m) => (m == null ? 'sin dato (tierra o fuera de cobertura)' : `≈ ${fmtNum(m, m < 10 ? 1 : 0)} m`);
+
+function initBathy(q, d) {
+  const el = document.getElementById('bathyMap');
+  if (!el) return;
+  // Zoom 12: cada celda de EMODnet (~115 m) ocupa unos 4 px y no se ve pixelada
+  const m = L.map(el, { zoomControl: true, maxZoom: 15 }).setView([q.lat, q.lon], 12);
+  subMaps.push(m);
+
+  // Base satélite: la tierra se reconoce bien y el mar queda coloreado por profundidad
+  const sat = L.tileLayer(ESRI('World_Imagery'), { maxZoom: 19, attribution: 'Imágenes © Esri' }).addTo(m);
+  const ocean = L.tileLayer(ESRI('Ocean/World_Ocean_Base'), { maxNativeZoom: 13, maxZoom: 17, attribution: 'Esri, GEBCO, NOAA' });
+
+  // Colores de profundidad de alto contraste (si la capa no existe, se pasa a la paleta clásica)
+  const colors = L.tileLayer.wms(EMODNET_WMS, {
+    layers: 'emodnet:mean_multicolour', format: 'image/png', transparent: true, version: '1.3.0',
+    opacity: 0.75, zIndex: 5, attribution: 'EMODnet Bathymetry',
+  }).addTo(m);
+  let colorErrors = 0;
+  colors.on('tileerror', () => { if (++colorErrors === 3) colors.setParams({ layers: 'emodnet:mean_atlas_land' }); });
+
+  const lines = L.tileLayer.wms(EMODNET_WMS, {
+    layers: 'emodnet:contours', format: 'image/png', transparent: true, version: '1.3.0', zIndex: 6,
+  }).addTo(m);
+
+  const sondas = L.layerGroup().addTo(m);
+  L.control.layers(
+    { 'Satélite': sat, 'Océano (Esri)': ocean },
+    { 'Colores de profundidad': colors, 'Isóbatas': lines, 'Sondas': sondas },
+    { position: 'topright', collapsed: true },
+  ).addTo(m);
+
+  L.marker([q.lat, q.lon], { icon: pinIcon(), interactive: false, zIndexOffset: 1000 }).addTo(m);
+  if (d.marine?.shiftedKm > 0 && d.marine.cell) L.marker([d.marine.cell.lat, d.marine.cell.lon], { icon: seaIcon(), interactive: false }).addTo(m);
+
+  const out = document.getElementById('bathyDepth');
+  depthAt(q.lat, q.lon)
+    .then((v) => { out.textContent = `Profundidad en tu punto: ${fmtDepth(v)}`; })
+    .catch(() => { out.textContent = 'Profundidad en tu punto: no disponible ahora (sin conexión o servicio caído).'; });
+
+  m.on('click', async (e) => {
+    const pop = L.popup().setLatLng(e.latlng).setContent('Consultando…').openOn(m);
+    try { pop.setContent(`<b>Profundidad</b><br>${fmtDepth(await depthAt(e.latlng.lat, e.latlng.lng))}`); }
+    catch { pop.setContent('No disponible ahora'); }
+  });
+
+  // Sondas: rejilla 5×5 sobre la vista actual, como los números de una carta náutica
+  const btn = document.getElementById('btnSondas');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Consultando profundidades…';
+    sondas.clearLayers();
+    if (!m.hasLayer(sondas)) sondas.addTo(m);
+    const b = m.getBounds().pad(-0.08), N = 5, pts = [];
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        pts.push([
+          b.getSouth() + ((i + 0.5) / N) * (b.getNorth() - b.getSouth()),
+          b.getWest() + ((j + 0.5) / N) * (b.getEast() - b.getWest()),
+        ]);
+      }
+    }
+    // Máximo 5 peticiones a la vez para no saturar el servicio
+    let k = 0, ok = 0;
+    const worker = async () => {
+      while (k < pts.length) {
+        const [la, lo] = pts[k++];
+        try {
+          const v = await depthAt(la, lo);
+          if (v == null) continue;
+          ok++;
+          L.marker([la, lo], {
+            icon: L.divIcon({ className: 'sonda', html: `<span>${fmtNum(v, v < 10 ? 1 : 0)}</span>`, iconSize: [40, 18], iconAnchor: [20, 9] }),
+            interactive: false,
+          }).addTo(sondas);
+        } catch { /* punto sin dato */ }
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    btn.disabled = false;
+    btn.textContent = 'Actualizar profundidades';
+    if (!ok) toast('No se pudieron obtener profundidades en esta zona.');
+  });
+}
+
+/* ----- Bloque Isobaras de Galicia (calculadas con la malla de Open-Meteo) ----- */
+function isoHourIndex(q, iso) {
+  const hour = Math.round((q.from + q.to) / 2);
+  const target = `${q.date}T${String(hour).padStart(2, '0')}:00`;
+  const i = iso.times.indexOf(target);
+  return { i: i >= 0 ? i : 0, hour };
+}
+
+function blockIsobars(q, d) {
+  const iso = d.isobars;
+  const head = '<h2>Isobaras de Galicia <span class="src">Open-Meteo · cálculo propio</span></h2>';
+  if (!iso) return `<section class="block">${head}<div class="block-inner"><p class="note warn">No se pudo descargar la presión para dibujar las isobaras.</p></div></section>`;
+  const { hour } = isoHourIndex(q, iso);
+  const pHere = d.pressure ? LUBINA.pressure(d.pressure.t, d.pressure.p, naiveMs(`${q.date}T00:00`) + hour * H)?.p0 : null;
+  return `
+  <section class="block">
+    ${head}
+    <div id="isoMap" class="zone-frame iso" role="img" aria-label="Mapa de isobaras de Galicia"></div>
+    <div class="block-inner">
+      <p class="note">Presión a nivel del mar a las <b>${String(hour).padStart(2, '0')}:00</b> (mitad de tu horario)${pHere != null ? `; en tu punto, <b>${fmtNum(pHere)} hPa</b>` : ''}. Azul: por debajo de 1013 hPa; rojo: por encima. Líneas muy juntas = más viento.</p>
+    </div>
+  </section>`;
+}
+
+/** Interpola la malla (bilineal ×3) para que las líneas salgan más suaves */
+function isoField(iso, h, UP = 3) {
+  const v = (r, c) => iso.p[r * iso.nLon + c][h];
+  const R = (iso.nLat - 1) * UP + 1, C = (iso.nLon - 1) * UP + 1, z = [];
+  for (let i = 0; i < R; i++) {
+    const fr = i / UP, r0 = Math.min(Math.floor(fr), iso.nLat - 2), tr = fr - r0, row = [];
+    for (let j = 0; j < C; j++) {
+      const fc = j / UP, c0 = Math.min(Math.floor(fc), iso.nLon - 2), tc = fc - c0;
+      const a = v(r0, c0), b = v(r0, c0 + 1), c = v(r0 + 1, c0), e = v(r0 + 1, c0 + 1);
+      row.push([a, b, c, e].some((x) => x == null) ? null
+        : a * (1 - tr) * (1 - tc) + b * (1 - tr) * tc + c * tr * (1 - tc) + e * tr * tc);
+    }
+    z.push(row);
+  }
+  return { z, R, C, lat: (i) => iso.lat0 + (i * iso.step) / UP, lon: (j) => iso.lon0 + (j * iso.step) / UP };
+}
+
+/** Marching squares: segmentos de la isolínea `L` */
+function contourSegments(f, L) {
+  const segs = [];
+  for (let i = 0; i < f.R - 1; i++) {
+    for (let j = 0; j < f.C - 1; j++) {
+      const cs = [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]];
+      const vs = cs.map(([a, b]) => f.z[a][b]);
+      if (vs.some((x) => x == null)) continue;
+      const pts = [];
+      for (let k = 0; k < 4; k++) {
+        const k2 = (k + 1) % 4, v1 = vs[k], v2 = vs[k2];
+        if ((v1 < L) !== (v2 < L)) {
+          const t = (L - v1) / (v2 - v1), [a1, b1] = cs[k], [a2, b2] = cs[k2];
+          pts.push([f.lat(a1 + (a2 - a1) * t), f.lon(b1 + (b2 - b1) * t)]);
+        }
+      }
+      if (pts.length === 2) segs.push(pts);
+      else if (pts.length === 4) segs.push([pts[0], pts[1]], [pts[2], pts[3]]);
+    }
+  }
+  return segs;
+}
+
+function initIsobars(q, d) {
+  const el = document.getElementById('isoMap');
+  const iso = d.isobars;
+  if (!el || !iso) return;
+  const { i: h } = isoHourIndex(q, iso);
+  const bounds = [[iso.lat0, iso.lon0], [iso.lat0 + (iso.nLat - 1) * iso.step, iso.lon0 + (iso.nLon - 1) * iso.step]];
+  const m = L.map(el, { zoomControl: true, scrollWheelZoom: false }).fitBounds(bounds);
+  subMaps.push(m);
+  L.tileLayer(ESRI('Canvas/World_Light_Gray_Base'), { maxNativeZoom: 16, attribution: 'Esri' }).addTo(m);
+
+  const vals = iso.p.map((s) => s[h]).filter((x) => x != null);
+  if (!vals.length) return;
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const span = hi - lo;
+  const step = span > 16 ? 2 : span > 4 ? 1 : 0.5;     // intervalo entre isobaras
+  const f = isoField(iso, h);
+
+  for (let L0 = Math.ceil(lo / step) * step; L0 <= hi; L0 += step) {
+    const segs = contourSegments(f, L0);
+    if (!segs.length) continue;
+    const color = L0 < 1013 ? '#0057B8' : L0 > 1013 ? '#B3001B' : '#0A1620';
+    const major = Math.abs(L0 % 4) < 1e-6;
+    L.polyline(segs, { color, weight: major ? 2.5 : 1.5, opacity: 0.9, interactive: false }).addTo(m);
+    // Etiqueta en el segmento central de la línea
+    const s = segs.sort((a, b) => a[0][1] - b[0][1])[Math.floor(segs.length / 2)];
+    L.marker([(s[0][0] + s[1][0]) / 2, (s[0][1] + s[1][1]) / 2], {
+      icon: L.divIcon({ className: 'iso-label', html: `<span style="color:${color}">${fmtNum(L0, step < 1 ? 1 : 0)}</span>`, iconSize: [44, 18], iconAnchor: [22, 9] }),
+      interactive: false,
+    }).addTo(m);
+  }
+  L.marker([q.lat, q.lon], { icon: pinIcon(), interactive: false }).addTo(m);
+}
+
+/* ----- Bloque A: resumen del día ----- */
+function blockA(q, d) {
+  const daily = d.forecast.daily;
+  const prob = daily.precipitation_probability_max?.[0];
+  let tmax, tmin, rain, sky, src;
+
+  if (d.mg) {
+    const temps = d.mg.temperature.map((x) => x.v).filter((v) => v != null);
+    tmax = Math.max(...temps); tmin = Math.min(...temps);
+    rain = (d.mg.precipitation_amount || []).reduce((s, x) => s + (Number(x.v) || 0), 0);
+    // Estado del cielo más frecuente dentro del rango horario
+    const t0 = naiveMs(`${q.date}T00:00`) + q.from * H, t1 = naiveMs(`${q.date}T00:00`) + q.to * H;
+    const counts = {};
+    (d.mg.sky_state || []).filter((x) => x.t >= t0 && x.t <= t1).forEach((x) => (counts[x.v] = (counts[x.v] || 0) + 1));
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+    sky = MG_SKY[top] || [top ? top.replace(/_/g, ' ').toLowerCase() : 'Sin dato', '🌥️'];
+    src = 'MeteoGalicia · prob. lluvia: Open-Meteo';
+  } else {
+    tmax = daily.temperature_2m_max?.[0]; tmin = daily.temperature_2m_min?.[0];
+    rain = daily.precipitation_sum?.[0];
+    sky = WMO[daily.weather_code?.[0]] || ['Sin dato', '🌥️'];
+    src = 'Open-Meteo';
+  }
+
+  const warn = d.warnings.length ? `<p class="note warn">${d.warnings.map(esc).join('<br>')}</p>` : '';
+  return `
+  <section class="block">
+    <h2>Resumen del día <span class="src">${src}</span></h2>
+    <div class="block-inner">
+      <div class="today">
+        <div class="wx-icon" aria-hidden="true">${sky[1]}</div>
+        <div>
+          <p class="wx-text">${esc(sky[0])}</p>
+          <dl class="kv">
+            <div><dt>Máx.</dt><dd class="max">${fmtNum(tmax)}°</dd></div>
+            <div><dt>Mín.</dt><dd class="min">${fmtNum(tmin)}°</dd></div>
+            <div><dt>Prob. lluvia</dt><dd>${fmtNum(prob)} %</dd></div>
+            <div><dt>Lluvia total</dt><dd>${fmtNum(rain, 1)} mm</dd></div>
+          </dl>
+        </div>
+      </div>
+      ${warn}
+    </div>
+  </section>`;
+}
+
+/* ----- Bloque B: tabla horaria estilo Windguru ----- */
+function blockB(q, d) {
+  const h = d.forecast.hourly;
+  const mh = d.marine?.hourly;
+  const idx = [];
+  h.time.forEach((t, i) => {
+    const hr = +t.slice(11, 13);
+    if (t.startsWith(q.date) && hr >= q.from && hr <= q.to) idx.push(i);
+  });
+  const mIndex = {};
+  (mh?.time || []).forEach((t, i) => (mIndex[t] = i));
+  const mv = (key, t) => (mh && mh[key] && mIndex[t] != null ? mh[key][mIndex[t]] : null);
+
+  const row = (label, cells) => `<tr><th scope="row">${label}</th>${cells.join('')}</tr>`;
+  const hours = idx.map((i) => `<th scope="col">${h.time[i].slice(11, 13)}h</th>`);
+
+  const rows = [
+    row('Viento km/h', idx.map((i) => { const v = h.wind_speed_10m[i]; return `<td class="big" style="${colorFor(WIND_SCALE, v)}" title="Fuerza ${beaufort(v)} Beaufort">${fmtNum(v)}</td>`; })),
+    row('Rachas km/h', idx.map((i) => { const v = h.wind_gusts_10m[i]; return `<td style="${colorFor(WIND_SCALE, v)}">${fmtNum(v)}</td>`; })),
+    row('Dir. viento', idx.map((i) => { const v = h.wind_direction_10m[i]; return `<td>${arrow(v)}<span class="dir-txt">${compass(v)}</span></td>`; })),
+    row('Ola m', idx.map((i) => { const v = mv('wave_height', h.time[i]); return `<td class="big" style="${colorFor(WAVE_SCALE, v)}">${fmtNum(v, 1)}</td>`; })),
+    row('Periodo s', idx.map((i) => `<td>${fmtNum(mv('wave_period', h.time[i]))}</td>`)),
+    row('Dir. ola', idx.map((i) => { const v = mv('wave_direction', h.time[i]); return `<td>${arrow(v)}<span class="dir-txt">${compass(v)}</span></td>`; })),
+    row('Fondo m', idx.map((i) => { const v = mv('swell_wave_height', h.time[i]); return `<td style="${colorFor(WAVE_SCALE, v)}">${fmtNum(v, 1)}</td>`; })),
+    row('Periodo fondo s', idx.map((i) => { const v = mv('swell_wave_period', h.time[i]); return `<td style="${v >= 12 ? 'background:#E3D7FF;font-weight:800' : ''}">${fmtNum(v)}</td>`; })),
+    row('Dir. fondo', idx.map((i) => { const v = mv('swell_wave_direction', h.time[i]); return `<td>${arrow(v)}<span class="dir-txt">${compass(v)}</span></td>`; })),
+    row('Agua °C', idx.map((i) => {
+      const v = mv('sea_surface_temperature', h.time[i]);
+      const lv = typeof LUBINA !== 'undefined' ? LUBINA.temperature(v)?.level : null;
+      const bg = lv === 'good' ? 'background:#CDEFD6' : lv === 'fair' ? 'background:#FFF2B3' : '';
+      return `<td style="${bg}">${fmtNum(v, 1)}</td>`;
+    })),
+    row('Temp. aire °C', idx.map((i) => `<td>${fmtNum(h.temperature_2m[i])}</td>`)),
+    row('Presión hPa', idx.map((i) => `<td>${fmtNum(h.pressure_msl[i])}</td>`)),
+    row('Nubes %', idx.map((i) => `<td>${fmtNum(h.cloud_cover[i])}</td>`)),
+    row('Lluvia mm', idx.map((i) => { const v = h.precipitation[i]; return `<td style="${v > 0 ? 'background:#CFE3FF;font-weight:800' : ''}">${v > 0 ? fmtNum(v, 1) : ''}</td>`; })),
+  ];
+
+  let note = '';
+  if (!d.marine || !mh) note = '<p class="note warn">Sin datos de oleaje para este punto ni en 3 km a la redonda.</p>';
+  else if (d.marine.shiftedKm > 0) note = `<p class="note warn">El punto marcado está en tierra o en un canal sin modelo de oleaje: el oleaje es del punto de mar más cercano, a ${fmtNum(d.marine.cellDistKm, 1)} km (marcador azul).</p>`;
+  else if (d.marine.cellDistKm > 3) note = `<p class="note">El modelo de oleaje tiene una malla de varios km: la celda usada está a ${fmtNum(d.marine.cellDistKm, 1)} km. En el interior de las rías la ola real suele ser menor.</p>`;
+
+  const legend = WIND_SCALE.map((s, i) => {
+    const next = WIND_SCALE[i + 1];
+    return `<span style="background:${s[1]};color:${s[2]}">${s[0]}${next ? '–' + (next[0] - 1) : '+'}</span>`;
+  }).join('');
+
+  return `
+  <section class="block">
+    <h2>Viento y oleaje hora a hora <span class="src">Open-Meteo</span></h2>
+    <div class="block-inner">
+      <div class="wg-scroll" tabindex="0" aria-label="Tabla horaria, desliza a los lados">
+        <table class="wg">
+          <thead><tr><th scope="row">Hora</th>${hours.join('')}</tr></thead>
+          <tbody>${rows.join('')}</tbody>
+        </table>
+      </div>
+      <div class="legend" aria-label="Escala de viento en km/h">${legend}</div>
+      ${note}
+    </div>
+  </section>`;
+}
+
+/* ----- Bloque C: mareas ----- */
+function blockC(q, d) {
+  const t = d.tides;
+  const head = `<h2>Mareas <span class="src">${t ? esc(t.source) : '–'}</span></h2>`;
+  if (!t) return `<section class="block">${head}<div class="block-inner"><p class="note warn">No hay datos de marea disponibles.</p></div></section>`;
+
+  const dayStart = naiveMs(`${q.date}T00:00`);
+  const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
+  // Mostrar las que caen en el rango ± 4 h; si no hay, todas las del día
+  let list = t.extremes.filter((e) => e.t >= r0 - 4 * H && e.t <= r1 + 4 * H);
+  if (!list.length) list = t.extremes.filter((e) => naiveYMD(e.t) === q.date);
+
+  // Tendencia al inicio del rango
+  const prev = [...t.extremes].reverse().find((e) => e.t <= r0);
+  const next = t.extremes.find((e) => e.t > r0);
+  let trend = '';
+  if (prev && next) {
+    trend = prev.type === 'low'
+      ? `▲ A las ${String(q.from).padStart(2, '0')}:00 la marea está subiendo (pleamar a las ${naiveHM(next.t)}).`
+      : `▼ A las ${String(q.from).padStart(2, '0')}:00 la marea está bajando (bajamar a las ${naiveHM(next.t)}).`;
+  }
+
+  const anyEstimated = list.some((e) => e.coefEstimated);
+  const rows = list.map((e) => {
+    const inR = e.t >= r0 && e.t <= r1;
+    const other = naiveYMD(e.t) !== q.date ? ` <small>(${naiveYMD(e.t) < q.date ? 'día anterior' : 'día siguiente'})</small>` : '';
+    return `<tr class="${inR ? 'inrange' : ''}">
+      <td class="${e.type}">${e.type === 'high' ? '▲ Pleamar' : '▼ Bajamar'}${inR ? '<span class="tag">en tu horario</span>' : ''}</td>
+      <td class="t-time">${naiveHM(e.t)}${other}</td>
+      <td>${fmtNum(e.h, 2)} m</td>
+      <td>${e.coef != null ? e.coef + (e.coefEstimated ? '*' : '') : '–'}</td>
+    </tr>`;
+  }).join('');
+
+  const portName = t.portName || d.port.name;
+  return `
+  <section class="block">
+    ${head}
+    <div class="block-inner">
+      <p class="port">${esc(portName)} <span class="src">a ${fmtNum(d.port.distKm, 1)} km de tu punto</span></p>
+      ${trend ? `<p class="trend">${trend}</p>` : ''}
+      <table class="tides">
+        <thead><tr><th>Marea</th><th>Hora</th><th>Altura</th><th>Coef.</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="note">Alturas respecto al ${esc(t.datum)}.${anyEstimated ? ' *Coeficiente estimado a partir de la carrera de marea.' : ''}${t.source.startsWith('Open') ? ' Horas calculadas con un modelo global: pueden diferir unos minutos del anuario oficial.' : ''}</p>
+    </div>
+  </section>`;
+}
+
+/* ----- Bloque D: luna, sol y actividad ----- */
+function blockD(q) {
+  if (typeof SunCalc === 'undefined') return '';
+  const a = computeAstro(q);
+  const moonRise = a.moonT.alwaysUp ? 'Siempre arriba' : a.moonT.alwaysDown ? 'No sale' : fmtTime(a.moonT.rise);
+  const moonSet = a.moonT.alwaysUp || a.moonT.alwaysDown ? '–' : fmtTime(a.moonT.set);
+  const periods = a.periods.map((p) => `<li><b>${p.label}</b> ${fmtTime(p.start)} – ${fmtTime(p.end)}</li>`).join('');
+
+  return `
+  <section class="block">
+    <h2>Luna, sol y actividad <span class="src">Cálculo local</span></h2>
+    <div class="block-inner">
+      <div class="moon">
+        <div class="m-icon" aria-hidden="true">${a.phase.icon}</div>
+        <div>
+          <p class="m-name">${a.phase.name}</p>
+          <p class="note" style="margin:2px 0 0">Iluminada al ${Math.round(a.ill.fraction * 100)} % · Actividad lunar ${a.activity.toLowerCase()}</p>
+        </div>
+      </div>
+      <dl class="astro-grid">
+        <div><dt>Amanecer</dt><dd>${fmtTime(a.sun.sunrise)}</dd></div>
+        <div><dt>Atardecer</dt><dd>${fmtTime(a.sun.sunset)}</dd></div>
+        <div><dt>Primera luz</dt><dd>${fmtTime(a.sun.dawn)}</dd></div>
+        <div><dt>Última luz</dt><dd>${fmtTime(a.sun.dusk)}</dd></div>
+        <div><dt>Sale la luna</dt><dd>${moonRise}</dd></div>
+        <div><dt>Se pone la luna</dt><dd>${moonSet}</dd></div>
+      </dl>
+      <ul class="solunar" aria-label="Periodos solunares">${periods}</ul>
+      <p class="note">Periodos solunares orientativos: mayores en el paso de la luna por el meridiano, menores en su salida y puesta.</p>
+    </div>
+  </section>`;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 11. CONSULTA + CACHÉ OFFLINE                                           */
+/* ---------------------------------------------------------------------- */
+function saveCache(query, data) {
+  try { localStorage.setItem(LS.last, JSON.stringify({ query, data })); }
+  catch (e) { console.warn('No se pudo guardar la caché', e); }
+  $('#btnLast').hidden = false;
+}
+function loadCache() {
+  try { return JSON.parse(localStorage.getItem(LS.last) || 'null'); } catch { return null; }
+}
+
+function showResults() {
+  $('#results').hidden = false;
+  $('#btnClose').focus();
+}
+
+async function consult() {
+  if (!validateRange() || state.lat == null) return;
+  const q = { lat: state.lat, lon: state.lon, date: $('#selDate').value, from: +$('#selFrom').value, to: +$('#selTo').value };
+
+  $('#resTitle').textContent = 'Consultando…';
+  $('#resSub').textContent = '';
+  $('#resBanner').hidden = true;
+  $('#resBody').innerHTML = '<p class="loading">Descargando previsión, oleaje y mareas…</p>';
+  showResults();
+
+  let data;
+  try {
+    data = await fetchAll(q);
+    saveCache(q, data);
+  } catch (err) {
+    console.error(err);
+    const c = loadCache();
+    if (c) {
+      safeRender(c.query, c.data, true);
+      const b = $('#resBanner');
+      b.className = 'banner warn';
+      b.hidden = false;
+      b.textContent = `No hay conexión con los servicios (${err.name === 'AbortError' ? 'tiempo agotado' : err.message}). Te mostramos la última consulta guardada, que puede ser de otro punto o día.`;
+    } else {
+      $('#resTitle').textContent = 'Sin datos';
+      $('#resBody').innerHTML = `<p class="loading">No se pudo descargar la previsión: ${esc(err.message)}. Comprueba la cobertura y vuelve a consultar.</p>`;
+    }
+  }
+  if (data) safeRender(q, data, false);
+}
+
+function showLast() {
+  const c = loadCache();
+  if (!c) return;
+  showResults();
+  safeRender(c.query, c.data, true);
+}
+
+/** render() con red de seguridad: nunca deja la pantalla en "Descargando…" */
+function safeRender(q, d, fromCache) {
+  try { render(q, d, fromCache); }
+  catch (e) {
+    reportError('render', e);
+    $('#resBody').innerHTML = `<p class="loading">No se han podido mostrar los datos (${esc(e.message || e)}).
+      Cierra la app del todo y vuelve a abrirla; si sigue igual, envía una captura de esta pantalla.</p>`;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 11b. EXPORTAR A PDF                                                    */
+/* Usa la impresión del navegador ("Guardar como PDF"): 0 KB de librerías */
+/* y conserva mapas, colores y enlaces. La hoja de estilo @media print    */
+/* de styles.css deja solo el informe, en A4.                             */
+/* ---------------------------------------------------------------------- */
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function refreshMapsForPrint() {
+  // Los mapas cambian de ancho al pasar a A4: se recolocan centrados
+  [miniMap, ...subMaps].filter(Boolean).forEach((m) => {
+    try {
+      const c = m.getCenter(), z = m.getZoom();
+      m.invalidateSize({ animate: false });
+      m.setView(c, z, { animate: false });
+    } catch { /* mapa ya cerrado */ }
+  });
+}
+
+function exportPdf() {
+  const r = state.lastRender;
+  if (!r) return;
+  const { q } = r;
+  const prevTitle = document.title;
+  // El título será el nombre propuesto para el fichero PDF
+  document.title = `Pesca_${q.date}_${pad2(q.from)}-${pad2(q.to)}h_${q.lat.toFixed(3)}_${q.lon.toFixed(3)}`;
+  const when = new Date().toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' });
+  $('#printFoot').innerHTML =
+    `Informe generado con Pesca Galicia el ${esc(when)}. Punto: ${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} · ` +
+    `<a href="https://www.google.com/maps/search/?api=1&query=${q.lat},${q.lon}">ver en Google Maps</a>.<br>` +
+    'Fuentes: Open-Meteo, MeteoGalicia, EMODnet Bathymetry, Esri, SunCalc. Información orientativa: consulta siempre los avisos oficiales.';
+  window.addEventListener('afterprint', () => { document.title = prevTitle; refreshMapsForPrint(); }, { once: true });
+  refreshMapsForPrint();
+  // Pequeña espera para que los mapas carguen las teselas del nuevo tamaño
+  toast('Preparando el PDF… elige “Guardar como PDF”.', 2500);
+  setTimeout(() => window.print(), 700);
+}
+
+/* ---------------------------------------------------------------------- */
+/* 12. ARRANQUE                                                           */
+/* ---------------------------------------------------------------------- */
+/** addEventListener que no rompe el arranque si falta un elemento en index.html */
+function on(sel, ev, fn) {
+  const el = $(sel);
+  if (el) el.addEventListener(ev, fn);
+  else console.warn(`[Pesca Galicia] No existe ${sel} en index.html`);
+}
+
+/** Comprueba que todos los ficheros son de la misma versión */
+function checkVersions() {
+  const htmlV = document.querySelector('meta[name="app-version"]')?.content || '?';
+  const lubV = typeof LUBINA !== 'undefined' ? (LUBINA.version || '?') : null;
+  const problems = [];
+  if (lubV === null) problems.push('falta lubina.js');
+  else if (lubV !== APP_VERSION) problems.push(`lubina.js es de la versión ${lubV}`);
+  if (htmlV !== APP_VERSION) problems.push(`index.html es de la versión ${htmlV}`);
+  if (problems.length) {
+    setTimeout(() => toast(`Ficheros mezclados (app.js v${APP_VERSION}): ${problems.join(', ')}. Sube la carpeta completa.`, 10000), 500);
+  }
+}
+
+function init() {
+  checkVersions();
+  initMap();
+  initForm();
+  renderSpots();
+
+  on('#btnGps', 'click', locateMe);
+  on('#btnSettings', 'click', openSettings);
+  on('#dlgSettings', 'close', onSettingsClose);
+  on('#btnQuery', 'click', consult);
+  on('#btnSave', 'click', saveSpot);
+  on('#spotsList', 'click', onSpotsClick);
+  on('#btnLast', 'click', showLast);
+  if ($('#btnLast')) $('#btnLast').hidden = !loadCache();
+  on('#btnClose', 'click', () => { $('#results').hidden = true; state.map.invalidateSize(); });
+  on('#btnPdf', 'click', exportPdf);
+
+  on('#sheetHandle', 'click', () => {
+    const sheet = $('#sheet');
+    const collapsed = sheet.classList.toggle('collapsed');
+    $('#sheetHandle').setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  window.addEventListener('offline', () => toast('Sin cobertura. Podrás ver la última consulta guardada.'));
+  window.addEventListener('online', () => toast('Conexión recuperada.'));
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW no registrado', e));
+  }
+}
+
+document.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,16 @@
+{
+  "name": "Pesca Galicia — viento, ola, mareas y luna",
+  "short_name": "Pesca Galicia",
+  "description": "Condiciones de pesca para la costa y rías de Galicia: viento, oleaje, mareas y fase lunar.",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0E2A3F",
+  "theme_color": "#0E2A3F",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

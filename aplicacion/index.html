@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0E2A3F">
+  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js y LUBINA.version -->
+  <meta name="app-version" content="11">
+  <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
+  <title>Pesca Galicia</title>
+
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+
+  <!-- Leaflet (≈40 KB gzip) y SunCalc (≈3 KB) desde CDN, versiones fijadas -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ===================== MAPA ===================== -->
+  <div id="map" role="application" aria-label="Mapa de Galicia. Toca para elegir el punto de pesca."></div>
+
+  <div class="map-tools">
+    <button id="btnGps" class="fab" type="button" aria-label="Mi ubicación" title="Mi ubicación">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg>
+    </button>
+    <button id="btnSettings" class="fab" type="button" aria-label="Ajustes de MeteoGalicia" title="Ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>
+    </button>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- ===================== PANEL INFERIOR ===================== -->
+  <section id="sheet" class="sheet" aria-label="Consulta">
+    <button id="sheetHandle" class="sheet-handle" type="button" aria-expanded="true" aria-controls="sheetBody">
+      <span class="grip" aria-hidden="true"></span>
+      <span id="pointLabel" class="point-label">Toca el mapa para elegir tu pesquero</span>
+    </button>
+
+    <div id="sheetBody" class="sheet-body">
+      <div class="row">
+        <label class="field grow">
+          <span>Día</span>
+          <select id="selDate"></select>
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">
+          <span>Desde</span>
+          <select id="selFrom"></select>
+        </label>
+        <label class="field">
+          <span>Hasta</span>
+          <select id="selTo"></select>
+        </label>
+      </div>
+      <p id="rangeError" class="field-error" hidden>“Hasta” tiene que ser posterior a “Desde”.</p>
+
+      <div class="actions">
+        <button id="btnQuery" class="btn primary" type="button" disabled>Consultar condiciones</button>
+        <button id="btnSave" class="btn secondary" type="button" disabled>Guardar pesquero</button>
+      </div>
+
+      <div id="spotsWrap" class="spots" hidden>
+        <h2 class="spots-title">Mis pesqueros</h2>
+        <ul id="spotsList" class="spots-list"></ul>
+      </div>
+
+      <button id="btnLast" class="btn link" type="button" hidden>Ver la última consulta guardada</button>
+    </div>
+  </section>
+
+  <!-- ===================== RESULTADOS ===================== -->
+  <section id="results" class="results" aria-label="Condiciones" hidden>
+    <header class="results-head">
+      <button id="btnClose" class="btn-close" type="button" aria-label="Volver al mapa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="results-titles">
+        <p class="print-only print-brand">Pesca Galicia · Informe de condiciones</p>
+        <h1 id="resTitle">Condiciones</h1>
+        <p id="resSub" class="sub"></p>
+      </div>
+      <button id="btnPdf" class="btn-pdf" type="button" disabled aria-label="Exportar a PDF para compartir">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+        <span>PDF</span>
+      </button>
+    </header>
+    <div id="resBanner" class="banner" hidden></div>
+    <div id="resBody" class="results-body"></div>
+    <p id="printFoot" class="print-only print-foot"></p>
+  </section>
+
+  <!-- ===================== AJUSTES ===================== -->
+  <dialog id="dlgSettings" class="dialog">
+    <form method="dialog">
+      <h2>MeteoGalicia</h2>
+      <p class="hint">La clave se lee del fichero <code>config.js</code>. Lo que escribas aquí tiene prioridad sobre ese fichero en este dispositivo; deja el campo vacío para volver a usar el del fichero.</p>
+      <p id="keySource" class="hint"></p>
+      <label class="field">
+        <span>API Key</span>
+        <input id="inpKey" type="text" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave">
+      </label>
+      <label class="field">
+        <span>URL base de la API (o de tu proxy)</span>
+        <input id="inpBase" type="url" spellcheck="false">
+      </label>
+      <p class="hint app-version">Versión de la app: 11</p>
+      <div class="actions">
+        <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
+        <button id="btnSaveSettings" value="ok" class="btn primary" type="submit">Guardar ajustes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/suncalc/1.9.0/suncalc.min.js"></script>
+  <!-- Configuración externa (API Key). Debe cargarse antes que app.js -->
+  <script src="config.js"></script>
+  <!-- Reglas y textos de pesca de lubina (editable) -->
+  <script src="lubina.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
