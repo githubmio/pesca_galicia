@@ -18,5 +18,5 @@ window.PG_CONFIG = {
   // ID de cliente OAuth de Google (tipo "Aplicación web"), para
   // "Exportar previsiones" a Google Drive. Termina en .apps.googleusercontent.com
   // Vacío = la exportación avisa "Exportación no configurada" y guarda solo en el móvil.
-  googleClientId: '',
+  googleClientId: '897392878291-ene4rapn9vocu7iuslilub4c5pa189k2.apps.googleusercontent.com', 
 };
