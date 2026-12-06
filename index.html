@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0E2A3F">
-  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js y LUBINA.version -->
-  <meta name="app-version" content="11">
+  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version y PG_SYNC.version -->
+  <meta name="app-version" content="12">
   <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
   <title>Pesca Galicia</title>
 
@@ -69,6 +69,8 @@
         <ul id="spotsList" class="spots-list"></ul>
       </div>
 
+      <button id="btnAnalysis" class="btn secondary full" type="button">Análisis de previsiones pasadas</button>
+
       <button id="btnLast" class="btn link" type="button" hidden>Ver la última consulta guardada</button>
     </div>
   </section>
@@ -89,9 +91,34 @@
         <span>PDF</span>
       </button>
     </header>
+    <div class="res-actions">
+      <button id="btnExport" class="btn-export" type="button" disabled>Exportar previsiones</button>
+    </div>
     <div id="resBanner" class="banner" hidden></div>
     <div id="resBody" class="results-body"></div>
     <p id="printFoot" class="print-only print-foot"></p>
+  </section>
+
+  <!-- ============ ANÁLISIS DE PREVISIONES PASADAS ============ -->
+  <section id="analysis" class="results" aria-label="Análisis de previsiones pasadas" hidden>
+    <header class="results-head">
+      <button id="btnAnClose" class="btn-close" type="button" aria-label="Volver al mapa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="results-titles">
+        <h1>Previsiones pasadas</h1>
+        <p id="anStatus" class="sub"></p>
+      </div>
+      <button id="btnSync" class="btn-pdf" type="button" aria-label="Sincronizar con Google Drive">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1M18 3v4.5h-4.5M6 21v-4.5h4.5"/></svg>
+        <span>Sincronizar</span>
+      </button>
+    </header>
+    <div class="an-bar">
+      <input id="anSearch" type="search" placeholder="Buscar por pesquero, puerto o fecha" aria-label="Buscar previsiones">
+      <button id="btnCompare" class="btn primary" type="button" disabled>Comparar (0)</button>
+    </div>
+    <div id="anBody" class="results-body"></div>
   </section>
 
   <!-- ===================== AJUSTES ===================== -->
@@ -108,7 +135,13 @@
         <span>URL base de la API (o de tu proxy)</span>
         <input id="inpBase" type="url" spellcheck="false">
       </label>
-      <p class="hint app-version">Versión de la app: 11</p>
+      <h2 class="dlg-sub">Google Drive</h2>
+      <p id="driveInfo" class="hint"></p>
+      <div class="actions">
+        <button id="btnDriveConnect" class="btn secondary" type="button">Conectar</button>
+        <button id="btnDriveOff" class="btn secondary" type="button">Desconectar</button>
+      </div>
+      <p class="hint app-version">Versión de la app: 12</p>
       <div class="actions">
         <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
         <button id="btnSaveSettings" value="ok" class="btn primary" type="submit">Guardar ajustes</button>
@@ -123,5 +156,7 @@
   <!-- Reglas y textos de pesca de lubina (editable) -->
   <script src="lubina.js"></script>
   <script src="app.js"></script>
+  <!-- Exportar previsiones a Google Drive, historial y análisis -->
+  <script src="sync.js"></script>
 </body>
 </html>

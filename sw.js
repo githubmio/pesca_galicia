@@ -7,14 +7,14 @@
        zonas ya vistas se puedan consultar sin cobertura.
    Cambia VERSION al publicar una versión nueva.
    ========================================================= */
-const VERSION = 'pg-v11';
+const VERSION = 'pg-v12';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const TILE_CACHE = `${VERSION}-tiles`;
 const MAX_TILES = 400;
 
 const SHELL = [
-  './', './index.html', './styles.css', './lubina.js', './app.js', './manifest.json',
+  './', './index.html', './styles.css', './lubina.js', './app.js', './sync.js', './manifest.json',
   './icon-192.png', './icon-512.png', './config.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
@@ -45,6 +45,9 @@ const isTile = (u) => /tile\.openstreetmap\.org$|arcgisonline\.com$|^ows\.emodne
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+
+  // Google (inicio de sesión y API de Drive): siempre directo a la red, nunca en caché
+  if (/(^|\.)googleapis\.com$|^accounts\.google\.com$|(^|\.)gstatic\.com$/.test(url.hostname)) return;
 
   // config.js siempre de red (para que un cambio de clave se aplique al momento),
   // con copia en caché por si no hay cobertura

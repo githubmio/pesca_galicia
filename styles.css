@@ -356,3 +356,64 @@ button, select, input { font: inherit; color: inherit; }
 .k-total { border-top: 2px dashed var(--ink); height: 0; }
 .k-range { background: #FFF2B3; border: 1px solid #E0C34A; }
 @media print { .swell-grid div, .swell-chart, .swell-list li { break-inside: avoid; } }
+
+/* ============ EXPORTAR PREVISIONES Y ANÁLISIS (v12) ============ */
+.btn.full { width: 100%; margin-top: 12px; }
+.res-actions { background: var(--sea); padding: 0 12px 10px; display: flex; justify-content: flex-end; }
+.btn-export {
+  height: 44px; padding: 0 16px; border-radius: 999px; border: 2px solid var(--paper);
+  background: transparent; color: var(--paper); font-weight: 800; cursor: pointer;
+}
+.btn-export:disabled { opacity: .5; cursor: not-allowed; }
+.btn-export[hidden] { display: none !important; }
+
+.an-bar { display: flex; gap: 8px; padding: 10px 12px; background: var(--mist); border-bottom: 2px solid var(--ink); }
+.an-bar input { flex: 1; min-width: 0; height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: var(--radius-s); font-size: 16px; background: var(--paper); }
+.an-bar .btn { flex: none; height: 48px; }
+.an-empty { padding: 20px 12px; max-width: 560px; }
+.an-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.an-card { display: flex; gap: 10px; border: 2px solid var(--ink); border-radius: var(--radius-s); padding: 10px; background: var(--paper); }
+.an-card.is-sel { border-color: #0057B8; box-shadow: 0 0 0 2px #0057B8 inset; }
+.an-check { flex: none; padding-top: 2px; }
+.an-check input { width: 26px; height: 26px; accent-color: var(--sea); margin: 0; }
+.an-main { flex: 1; min-width: 0; }
+.an-day { margin: 0; font-size: 17px; font-weight: 800; }
+.an-place { margin: 2px 0 0; font-weight: 700; }
+.an-meta { margin: 2px 0 0; font-size: 13px; color: var(--rock); }
+.an-meta .ok { color: #1B7F3B; font-weight: 700; }
+.an-meta .pend { color: #8A5A00; font-weight: 700; }
+.an-chips { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.an-chips li { background: var(--mist); border-radius: 999px; padding: 3px 9px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.an-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.btn.sm { height: 40px; padding: 0 12px; font-size: 14px; flex: 0 0 auto; }
+.btn.danger { color: var(--alert); border-color: var(--alert); }
+
+/* Comparación */
+.cmp { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; min-width: 100%; }
+.cmp th, .cmp td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.cmp thead th { background: var(--sea); color: var(--paper); white-space: nowrap; }
+.cmp thead th small { display: block; font-weight: 600; font-size: 11px; opacity: .9; }
+.cmp th[scope="row"] { position: sticky; left: 0; background: var(--paper); font-size: 13px; min-width: 120px; border-right: 2px solid var(--ink); }
+.cmp thead th[scope="row"] { background: var(--sea); }
+.cmp td { min-width: 110px; }
+.cmp td.diff { background: #FFF6BF; }
+.cmp td.na { color: var(--rock); }
+.delta { font-size: 12px; font-weight: 800; white-space: nowrap; }
+.delta.up { color: #B3001B; }
+.delta.down { color: #0057B8; }
+.cmp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid var(--paper); }
+.cmp-chart { margin: 0 0 12px; }
+.cmp-chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 13px; margin-bottom: 4px; }
+.cmp-chart figcaption span { color: var(--rock); }
+.cmp-chart svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
+.cmp-grid { stroke: var(--line); stroke-width: 1; }
+.cmp-key { display: inline-block; width: 18px; border-top: 3px solid; margin-right: 4px; vertical-align: middle; }
+.dlg-sub { margin: 16px 0 4px; font-size: 18px; }
+
+@media print {
+  .res-actions, #analysis { display: none !important; }
+}
+@media (max-width: 460px) {
+  #btnSync { padding: 0 10px; }
+  #btnSync span { display: none; }
+}

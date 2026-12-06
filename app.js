@@ -50,7 +50,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 
 const LS = {
   spots: 'pg.spots',
@@ -719,19 +719,30 @@ function arrow(deg) {
   return `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${(deg + 180) % 360}deg)" aria-hidden="true"><path d="M12 2l6 12h-4v8h-4v-8H6z"/></svg>`;
 }
 
+/**
+ * @param fromCache false = consulta nueva · true = última consulta guardada (sin conexión)
+ *                  'archive' = previsión exportada abierta desde "Análisis de previsiones pasadas"
+ */
 function render(q, d, fromCache) {
-  state.lastRender = { q, d };
+  const mode = fromCache === 'archive' ? 'archive' : fromCache ? 'cache' : 'live';
+  state.lastRender = { q, d, mode };
   const pdfBtn = $('#btnPdf');
   if (pdfBtn) pdfBtn.disabled = false;
+  // "Exportar previsiones" solo tiene sentido en una previsión que no viene ya del historial
+  const expBtn = $('#btnExport');
+  if (expBtn) { expBtn.hidden = mode === 'archive'; expBtn.disabled = false; }
   const body = $('#resBody');
   $('#resTitle').textContent = fmtDayLong(q.date).replace(/^./, (c) => c.toUpperCase());
   $('#resSub').textContent = `${String(q.from).padStart(2, '0')}:00 a ${String(q.to).padStart(2, '0')}:00 en ${q.lat.toFixed(4)}, ${q.lon.toFixed(4)}`;
 
   const banner = $('#resBanner');
   const msgs = [];
-  if (fromCache) {
-    const when = new Date(d.fetchedAt).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' });
-    msgs.push(`Sin conexión: datos guardados el ${when}.`);
+  const fmtWhen = (t) => new Date(t).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' });
+  if (mode === 'archive') {
+    const exp = state.archiveMeta?.exportedAt;
+    msgs.push(`Previsión guardada: descargada el ${fmtWhen(d.fetchedAt)}${exp ? ` y exportada el ${fmtWhen(exp)}` : ''}.`);
+  } else if (mode === 'cache') {
+    msgs.push(`Sin conexión: datos guardados el ${fmtWhen(d.fetchedAt)}.`);
   }
   banner.className = 'banner';
   banner.hidden = msgs.length === 0;
@@ -974,13 +985,10 @@ function coastFacing(lat, lon) {
   return { deg: 270, name: 'costa oeste y Rías Baixas, abierta al oeste' };
 }
 
-function blockSwell(q, d) {
-  const head = '<h2>Mar de fondo <span class="src">Open-Meteo Marine · análisis propio</span></h2>';
+/** Cálculo del mar de fondo (sin HTML). Lo usan el bloque del informe y la exportación JSON. */
+function analyzeSwell(q, d) {
   const mh = d.marine?.hourly;
-  if (!mh || !mh.swell_wave_height) {
-    return `<section class="block">${head}<div class="block-inner"><p class="note warn">${mh ? 'Esta consulta es de una versión anterior: vuelve a consultar para ver el análisis de mar de fondo.' : 'Sin datos de oleaje para este punto.'}</p></div></section>`;
-  }
-
+  if (!mh || !mh.swell_wave_height) return { error: mh ? 'old' : 'nodata' };
   const dayStart = naiveMs(`${q.date}T00:00`);
   const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
   const rows = mh.time.map((t, i) => ({
@@ -990,7 +998,7 @@ function blockSwell(q, d) {
     h: mh.wave_height?.[i],
   })).filter((r) => naiveYMD(r.t) === q.date);
   const inR = rows.filter((r) => r.t >= r0 && r.t <= r1 && r.hs != null);
-  if (!inR.length) return `<section class="block">${head}<div class="block-inner"><p class="note warn">El modelo no da mar de fondo para tu horario.</p></div></section>`;
+  if (!inR.length) return { error: 'norange' };
 
   // --- Estadísticos en tu horario ---
   const peak = inR.reduce((a, b) => (b.hs > a.hs ? b : a));
@@ -1018,7 +1026,7 @@ function blockSwell(q, d) {
   let verdict, vClass;
   if (!present) { verdict = 'No habrá mar de fondo significativa'; vClass = 'v-good'; }
   else if (level === 1) { verdict = 'Habrá mar de fondo, pero poca (débil)'; vClass = 'v-good'; }
-  else if (level === 2) { verdict = 'Habrá mar de fondo moderada: ni poca ni mucha'; vClass = 'v-good'; }
+  else if (level === 2) { verdict = 'Habrá mar de fondo moderada'; vClass = 'v-good'; }
   else if (level === 3) { verdict = 'Habrá bastante mar de fondo: fuerte'; vClass = 'v-fair'; }
   else { verdict = `Habrá mucha mar de fondo: ${finalCls.name.toLowerCase()}`; vClass = 'v-bad'; }
 
@@ -1063,8 +1071,27 @@ function blockSwell(q, d) {
   }
   if (insideRia) tips.push('Tu punto está dentro de una ría o junto a la costa: allí el mar de fondo llega muy atenuado respecto a estos valores de mar abierto.');
 
+  return {
+    rows, r0, r1, inR, peak, hs, ts, ds, hwMax, twAvg, dw, share, first, last, trendD, dayPeak,
+    present, level, finalCls, periodNote, power, hb, hmax, verdict, vClass, powerTxt, periodTxt,
+    coast, exposure, insideRia, trendTxt, mixTxt, tips,
+  };
+
+}
+
+function blockSwell(q, d) {
+  const head = '<h2>Mar de fondo <span class="src">Open-Meteo Marine · análisis propio</span></h2>';
+  const S = analyzeSwell(q, d);
+  if (S.error) {
+    const msg = S.error === 'old' ? 'Esta consulta es de una versión anterior: vuelve a consultar para ver el análisis de mar de fondo.'
+      : S.error === 'norange' ? 'El modelo no da mar de fondo para tu horario.'
+      : 'Sin datos de oleaje para este punto.';
+    return `<section class="block">${head}<div class="block-inner"><p class="note warn">${msg}</p></div></section>`;
+  }
+  const { hs, ts, ds, hwMax, twAvg, peak, dayPeak, verdict, vClass, periodNote, power, powerTxt, hb, periodTxt,
+    coast, exposure, trendTxt, mixTxt, tips } = S;
   // --- Gráfica del día: oleaje total y mar de fondo, con tu horario sombreado ---
-  const chart = swellChart(rows, r0, r1);
+  const chart = swellChart(S.rows, S.r0, S.r1);
 
   return `
   <section class="block">
@@ -1337,7 +1364,8 @@ function initIsobars(q, d) {
 }
 
 /* ----- Bloque A: resumen del día ----- */
-function blockA(q, d) {
+/** Resumen del día (sin HTML). Lo usan el bloque A y la exportación JSON. */
+function daySummary(q, d) {
   const daily = d.forecast.daily;
   const prob = daily.precipitation_probability_max?.[0];
   let tmax, tmin, rain, sky, src;
@@ -1359,7 +1387,11 @@ function blockA(q, d) {
     sky = WMO[daily.weather_code?.[0]] || ['Sin dato', '🌥️'];
     src = 'Open-Meteo';
   }
+  return { prob, tmax, tmin, rain, sky, src };
+}
 
+function blockA(q, d) {
+  const { prob, tmax, tmin, rain, sky, src } = daySummary(q, d);
   const warn = d.warnings.length ? `<p class="note warn">${d.warnings.map(esc).join('<br>')}</p>` : '';
   return `
   <section class="block">
@@ -1548,6 +1580,7 @@ function showResults() {
 
 async function consult() {
   if (!validateRange() || state.lat == null) return;
+  state.returnTo = null;
   const q = { lat: state.lat, lon: state.lon, date: $('#selDate').value, from: +$('#selFrom').value, to: +$('#selTo').value };
 
   $('#resTitle').textContent = 'Consultando…';
@@ -1580,6 +1613,7 @@ async function consult() {
 function showLast() {
   const c = loadCache();
   if (!c) return;
+  state.returnTo = null;
   showResults();
   safeRender(c.query, c.data, true);
 }
@@ -1646,7 +1680,10 @@ function on(sel, ev, fn) {
 function checkVersions() {
   const htmlV = document.querySelector('meta[name="app-version"]')?.content || '?';
   const lubV = typeof LUBINA !== 'undefined' ? (LUBINA.version || '?') : null;
+  const syncV = typeof PG_SYNC !== 'undefined' ? (PG_SYNC.version || '?') : null;
   const problems = [];
+  if (syncV === null) problems.push('falta sync.js');
+  else if (syncV !== APP_VERSION) problems.push(`sync.js es de la versión ${syncV}`);
   if (lubV === null) problems.push('falta lubina.js');
   else if (lubV !== APP_VERSION) problems.push(`lubina.js es de la versión ${lubV}`);
   if (htmlV !== APP_VERSION) problems.push(`index.html es de la versión ${htmlV}`);
@@ -1669,7 +1706,11 @@ function init() {
   on('#spotsList', 'click', onSpotsClick);
   on('#btnLast', 'click', showLast);
   if ($('#btnLast')) $('#btnLast').hidden = !loadCache();
-  on('#btnClose', 'click', () => { $('#results').hidden = true; state.map.invalidateSize(); });
+  on('#btnClose', 'click', () => {
+    $('#results').hidden = true;
+    if (state.returnTo === 'analysis' && typeof showAnalysis === 'function') showAnalysis(false);
+    else state.map.invalidateSize();
+  });
   on('#btnPdf', 'click', exportPdf);
 
   on('#sheetHandle', 'click', () => {
@@ -1680,6 +1721,11 @@ function init() {
 
   window.addEventListener('offline', () => toast('Sin cobertura. Podrás ver la última consulta guardada.'));
   window.addEventListener('online', () => toast('Conexión recuperada.'));
+
+  // Exportación a Google Drive, historial y análisis (sync.js)
+  if (typeof initSync === 'function') {
+    try { initSync(); } catch (e) { reportError('sincronización', e); }
+  }
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW no registrado', e));
