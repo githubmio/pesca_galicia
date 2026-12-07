@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0E2A3F">
   <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version y PG_SYNC.version -->
-  <meta name="app-version" content="12">
+  <meta name="app-version" content="13">
   <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
   <title>Pesca Galicia</title>
 
@@ -135,13 +135,20 @@
         <span>URL base de la API (o de tu proxy)</span>
         <input id="inpBase" type="url" spellcheck="false">
       </label>
+      <button id="btnMgTest" class="btn secondary full" type="button">Probar conexión con MeteoGalicia</button>
+      <p id="mgTest" class="hint" aria-live="polite"></p>
+      <label class="field">
+        <span>Corrección de mareas de Open-Meteo (minutos)</span>
+        <input id="inpTideOffset" type="number" step="1" min="-180" max="180">
+      </label>
+      <p class="hint">Solo se aplica cuando MeteoGalicia no da las mareas. Positivo = más tarde.</p>
       <h2 class="dlg-sub">Google Drive</h2>
       <p id="driveInfo" class="hint"></p>
       <div class="actions">
         <button id="btnDriveConnect" class="btn secondary" type="button">Conectar</button>
         <button id="btnDriveOff" class="btn secondary" type="button">Desconectar</button>
       </div>
-      <p class="hint app-version">Versión de la app: 12</p>
+      <p class="hint app-version">Versión de la app: 13</p>
       <div class="actions">
         <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
         <button id="btnSaveSettings" value="ok" class="btn primary" type="submit">Guardar ajustes</button>

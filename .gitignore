@@ -1,5 +1,4 @@
 # Tus datos NUNCA deben subirse a GitHub (la web es pública).
-*.json
 !manifest.webmanifest
 *.xlsx
 *.xls

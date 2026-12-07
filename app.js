@@ -28,7 +28,8 @@ const CONFIG = {
   center: [42.8782, -8.5448],
   zoom: 8,
   tz: 'Europe/Madrid',
-  mgBaseDefault: 'https://servizos.meteogalicia.gal/apiv4',
+  mgBaseDefault: 'https://servizos.meteogalicia.gal/apiv5',
+  tideOffsetDefault: 30,                          // min que se suman a las mareas de Open-Meteo
   forecastURL: 'https://api.open-meteo.com/v1/forecast',
   marineURL: 'https://marine-api.open-meteo.com/v1/marine',
   timeoutMs: 12000,
@@ -39,7 +40,10 @@ const CONFIG = {
 
 /* Puertos patrón. springRange = carrera media en mareas vivas (m),
    valor aproximado para estimar el coeficiente cuando la fuente no lo da.
-   Coordenadas situadas en la lámina de agua del puerto. */
+   Coordenadas situadas en la lámina de agua del puerto.
+   tideOffsetMin (opcional): minutos que se suman a las horas de marea de
+   Open-Meteo SOLO en ese puerto. Si no se pone, vale tideOffsetMin de
+   config.js o de Ajustes (30 por defecto). Ejemplo: { name: 'Vigo', ..., tideOffsetMin: 25 } */
 const PORTS = [
   { name: 'Ribadeo',              lat: 43.5420, lon: -7.0380, springRange: 3.6 },
   { name: 'Ferrol',               lat: 43.4630, lon: -8.2470, springRange: 3.5 },
@@ -50,7 +54,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '12';
+const APP_VERSION = '13';
 
 const LS = {
   spots: 'pg.spots',
@@ -333,12 +337,17 @@ function onSpotsClick(e) {
 /* 6. AJUSTES METEOGALICIA                                                */
 /* ---------------------------------------------------------------------- */
 /** Configuración del fichero externo config.js (window.PG_CONFIG) */
+/** La API v4 de MeteoSIX está sustituida por la v5 (misma clave): se migra sola */
+const toApiV5 = (url) => String(url || '').trim().replace(/\/+$/, '').replace(/\/apiv4$/i, '/apiv5');
+const numOrNull = (v) => (v === '' || v == null || isNaN(Number(v)) ? null : Number(v));
+
 function fileConfig() {
   const c = window.PG_CONFIG || {};
   const key = String(c.mgApiKey || '').trim();
   return {
     key: /^PEGA_AQUI/i.test(key) ? '' : key,        // ignora el texto de ejemplo
-    base: String(c.mgBase || CONFIG.mgBaseDefault).trim().replace(/\/+$/, ''),
+    base: toApiV5(c.mgBase || CONFIG.mgBaseDefault),
+    tideOffsetMin: numOrNull(c.tideOffsetMin),
   };
 }
 /** Valores guardados en este dispositivo desde el diálogo de ajustes */
@@ -348,17 +357,21 @@ function localConfig() {
 /** Prioridad: ajustes del dispositivo > config.js > valores por defecto */
 function getSettings() {
   const f = fileConfig(), l = localConfig();
+  const lOff = numOrNull(l.tideOffsetMin);
   return {
     key: l.key || f.key,
-    base: l.base || f.base,
+    base: toApiV5(l.base || f.base),
     keySource: l.key ? 'dispositivo' : f.key ? 'config.js' : null,
+    tideOffsetMin: lOff ?? f.tideOffsetMin ?? CONFIG.tideOffsetDefault,
   };
 }
 function openSettings() {
   const f = fileConfig(), l = localConfig();
   $('#inpKey').value = l.key || '';
   $('#inpKey').placeholder = f.key ? 'Usando la clave de config.js' : 'Pega aquí tu clave';
-  $('#inpBase').value = l.base || f.base;
+  $('#inpBase').value = toApiV5(l.base || f.base);
+  if ($('#inpTideOffset')) $('#inpTideOffset').value = getSettings().tideOffsetMin;
+  if ($('#mgTest')) { $('#mgTest').textContent = ''; $('#mgTest').className = 'hint'; }
   const src = getSettings().keySource;
   $('#keySource').textContent = src === 'config.js' ? 'Clave activa: la de config.js.'
     : src === 'dispositivo' ? 'Clave activa: la guardada en este dispositivo.'
@@ -369,10 +382,49 @@ function onSettingsClose() {
   if ($('#dlgSettings').returnValue !== 'ok') return;
   const f = fileConfig();
   const key = $('#inpKey').value.trim();
-  const base = $('#inpBase').value.trim().replace(/\/+$/, '');
+  const base = toApiV5($('#inpBase').value);
+  const off = numOrNull($('#inpTideOffset')?.value);
+  const fileOff = f.tideOffsetMin ?? CONFIG.tideOffsetDefault;
   // Solo se guarda lo que difiere del fichero; vacío = usar config.js
-  localStorage.setItem(LS.settings, JSON.stringify({ key, base: base && base !== f.base ? base : '' }));
+  localStorage.setItem(LS.settings, JSON.stringify({
+    key, base: base && base !== f.base ? base : '',
+    tideOffsetMin: off != null && off !== fileOff ? Math.max(-180, Math.min(180, Math.round(off))) : '',
+  }));
   toast(key ? 'Clave guardada en este dispositivo.' : f.key ? 'Usando la clave de config.js.' : 'Sin clave: se usará Open-Meteo.');
+}
+
+/**
+ * Botón "Probar conexión con MeteoGalicia" (Ajustes): pide las mareas y la
+ * previsión de hoy y explica el resultado, para saber por qué falla sin
+ * necesidad de herramientas de desarrollo.
+ */
+async function testMeteoGalicia() {
+  const out = $('#mgTest'), btn = $('#btnMgTest');
+  const f = fileConfig(), l = localConfig();
+  // Usa lo escrito en el diálogo aunque aún no se haya guardado
+  const key = $('#inpKey').value.trim() || l.key || f.key;
+  const base = toApiV5($('#inpBase').value || l.base || f.base);
+  if (!key) { out.className = 'hint warn-text'; out.textContent = 'No hay API Key: pégala arriba y vuelve a probar.'; return; }
+  btn.disabled = true;
+  out.className = 'hint';
+  out.textContent = 'Probando…';
+  const lat = state.lat ?? 42.2406, lon = state.lon ?? -8.7207; // tu punto o, si no hay, Vigo
+  const date = madridToday();
+  const sCfg = { key, base };
+  const [t, fc] = await Promise.allSettled([fetchMGTides(lat, lon, date, sCfg), fetchMGForecast(lat, lon, date, sCfg)]);
+  const lines = [];
+  if (t.status === 'fulfilled') {
+    const hoy = t.value.extremes.filter((e) => naiveYMD(e.t) === date)
+      .map((e) => `${e.type === 'high' ? 'pleamar' : 'bajamar'} ${naiveHM(e.t)}`).join(', ');
+    lines.push(`✓ Mareas: puerto ${t.value.portName || 'sin nombre'}. Hoy: ${hoy || 'sin datos'}.`);
+  } else {
+    lines.push(`✗ Mareas: ${t.reason.message}.`);
+  }
+  lines.push(fc.status === 'fulfilled' ? '✓ Previsión del tiempo: correcta.' : `✗ Previsión del tiempo: ${fc.reason.message}.`);
+  lines.push(`Dirección usada: ${base}`);
+  out.className = t.status === 'fulfilled' && fc.status === 'fulfilled' ? 'hint ok-text' : 'hint warn-text';
+  out.innerHTML = lines.map(esc).join('<br>');
+  btn.disabled = false;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -437,62 +489,133 @@ async function findMarinePoint(lat, lon, date) {
 }
 
 /** MeteoGalicia MeteoSIX v4: predicción numérica por coordenadas */
+/* ----- MeteoGalicia (MeteoSIX API v5) con diagnóstico de errores ----- */
+class MGError extends Error {
+  constructor(kind, msg, code = null) { super(msg); this.kind = kind; this.code = code; }
+}
+/** Excepciones de la API (capítulo 9 del manual v5.1), explicadas */
+const MG_EXC = {
+  '000': 'error interno de MeteoGalicia; prueba más tarde',
+  '001': 'MeteoGalicia tardó demasiado en responder',
+  '002': 'algún parámetro no existe o está mal escrito (puede ser otra versión de la API)',
+  '005': 'falta la API Key',
+  '006': 'la API Key no es válida: revisa que esté completa y sin espacios',
+  '213': 'se pidió una fecha anterior a hoy',
+  '214': 'se pidió una fecha final anterior a hoy',
+  '215': 'el rango de fechas es demasiado grande',
+  '216': 'no hay datos para esas fechas',
+  '217': 'el punto está fuera de la zona con datos',
+  '400': 'la información de los puertos de marea no está disponible ahora',
+};
+
+async function mgFetch(url) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), CONFIG.timeoutMs);
+  let r;
+  try {
+    r = await fetch(url, { signal: ctl.signal });
+  } catch (e) {
+    if (e.name === 'AbortError') throw new MGError('timeout', `MeteoGalicia no respondió en ${CONFIG.timeoutMs / 1000} s`);
+    if (!navigator.onLine) throw new MGError('offline', 'sin conexión');
+    throw new MGError('blocked', 'el navegador no pudo conectar con MeteoGalicia (bloqueo CORS o servidor caído). Solución: un proxy en «URL base de la API»');
+  } finally {
+    clearTimeout(timer);
+  }
+  let j = null;
+  try { j = await r.json(); } catch { /* respuesta no JSON */ }
+  const exc = j?.exception || j?.features?.find?.((f) => f.exception)?.exception;
+  if (exc) {
+    const code = String(exc.code ?? '').padStart(3, '0');
+    throw new MGError('api', `${MG_EXC[code] || exc.message || 'MeteoGalicia rechazó la petición'} (código ${code})`, code);
+  }
+  if (r.status === 404) throw new MGError('http', 'la dirección de la API no existe (HTTP 404); revisa «URL base de la API»');
+  if (!r.ok) throw new MGError('http', `MeteoGalicia respondió con error HTTP ${r.status}`);
+  if (!j) throw new MGError('format', 'MeteoGalicia no devolvió datos en formato JSON');
+  return j;
+}
+
 async function fetchMGForecast(lat, lon, date, s) {
   const url = `${s.base}/getNumericForecastInfo?` + qs({
     coords: `${lon},${lat}`,                     // ¡MeteoSIX usa lon,lat!
     variables: 'temperature,sky_state,precipitation_amount',
     startTime: `${date}T00:00:00`, endTime: `${date}T23:59:59`,
-    lang: 'es', format: 'application/json', API_KEY: s.key,
+    lang: 'es', tz: CONFIG.tz, format: 'application/json', API_KEY: s.key,
   });
-  const j = await fetchJSON(url);
-  if (j.exception) throw new Error(j.exception.message || 'MeteoGalicia rechazó la petición');
+  const j = await mgFetch(url);
   const out = {};
   for (const day of j.features?.[0]?.properties?.days || []) {
     for (const v of day.variables || []) {
       (out[v.name] ||= []).push(...(v.values || []).map((x) => ({ t: toNaive(parseMGTime(x.timeInstant)), v: x.value })));
     }
   }
-  if (!out.temperature?.length) throw new Error('MeteoGalicia no devolvió datos para este punto');
+  if (!out.temperature?.length) throw new MGError('nodata', 'MeteoGalicia no devolvió temperatura para este punto');
   return out;
 }
 
-/** MeteoGalicia MeteoSIX v4: mareas del puerto más cercano que ellos asignen */
+/**
+ * MeteoGalicia (API v5, /getTidesInfo): pleamares y bajamares del puerto de
+ * MeteoGalicia más cercano al punto (15 puertos gallegos). Solo admite fechas
+ * desde hoy (error 213 si se pide el día anterior) y tiene en cuenta solo el día.
+ */
 async function fetchMGTides(lat, lon, date, s) {
+  const today = madridToday();
+  const start = addDays(date, -1) < today ? today : addDays(date, -1);
   const url = `${s.base}/getTidesInfo?` + qs({
-    coords: `${lon},${lat}`,
-    startTime: `${addDays(date, -1)}T00:00:00`, endTime: `${addDays(date, 1)}T23:59:59`,
-    lang: 'es', format: 'application/json', API_KEY: s.key,
+    coords: `${lon},${lat}`,                     // ¡MeteoSIX usa lon,lat!
+    startTime: `${start}T00:00:00`, endTime: `${addDays(date, 1)}T00:00:00`,
+    lang: 'es', tz: CONFIG.tz, format: 'application/json', API_KEY: s.key,
   });
-  const j = await fetchJSON(url);
-  if (j.exception) throw new Error(j.exception.message || 'MeteoGalicia rechazó la petición');
+  const j = await mgFetch(url);
   const props = j.features?.[0]?.properties || {};
   const extremes = [];
   for (const day of props.days || []) {
     for (const v of day.variables || []) {
       for (const sm of v.summary || []) {
-        const st = String(sm.state || sm.id || '');
+        const st = String(sm.state || '').toLowerCase();
+        const t = parseMGTime(sm.timeInstant);
+        if (isNaN(t)) continue;
         extremes.push({
-          type: /high|plea|alta/i.test(st) ? 'high' : 'low',
-          t: toNaive(parseMGTime(sm.timeInstant)),
+          // "High tides"/"Low tides" (o su traducción: pleamar/preamar, bajamar/baixamar)
+          type: /high|plea|prea|alta/.test(st) ? 'high' : /low|baja|baix/.test(st) ? 'low' : null,
+          t: toNaive(t),
           h: Number(sm.height),
-          coef: sm.coefficient ?? sm.coef ?? null,   // si la API lo trae, se usa
+          coef: sm.coefficient ?? sm.coef ?? null,   // la API no lo da: se estima después
         });
       }
     }
   }
-  if (!extremes.length) throw new Error('Sin mareas de MeteoGalicia');
+  if (!extremes.length) throw new MGError('nodata', 'MeteoGalicia no devolvió pleamares ni bajamares');
   extremes.sort((a, b) => a.t - b.t);
-  return { source: 'MeteoGalicia', portName: props.port?.name || null, datum: 'cero del puerto', extremes };
+  // Estado desconocido: se deduce comparando con las mareas vecinas
+  extremes.forEach((e, i) => {
+    if (e.type) return;
+    const nb = [extremes[i - 1], extremes[i + 1]].filter(Boolean);
+    e.type = nb.every((n) => e.h >= n.h) ? 'high' : 'low';
+  });
+  const pc = props.port?.geometry?.coordinates;
+  return {
+    source: 'MeteoGalicia',
+    portName: props.port?.name || null,
+    portLat: pc ? Number(pc[1]) : null, portLon: pc ? Number(pc[0]) : null,
+    refPortName: props.referencePort?.name || null,
+    datum: 'cero del puerto',
+    offsetMin: 0,
+    extremes,
+  };
 }
 
 /** Respaldo de mareas: nivel del mar horario de Open-Meteo Marine en el puerto patrón */
-async function fetchOMTides(port, date) {
+async function fetchOMTides(port, date, offsetMin = 0) {
   const end = addDays(date, 1) > addDays(madridToday(), CONFIG.maxDays) ? date : addDays(date, 1);
   const r = (await fetchMarine([port], date, 'sea_level_height_msl', { start: addDays(date, -1), end }))[0];
   const times = r?.hourly?.time || [], vals = r?.hourly?.sea_level_height_msl || [];
   const extremes = findExtremes(times.map(naiveMs), vals);
   if (!extremes.length) throw new Error('Sin datos de nivel del mar');
-  return { source: 'Open-Meteo (modelo)', portName: null, datum: 'nivel medio del mar', extremes };
+  // El modelo global adelanta la marea respecto al puerto (su celda queda mar adentro):
+  // se suma una corrección fija configurable
+  const off = Number.isFinite(port.tideOffsetMin) ? port.tideOffsetMin : offsetMin;
+  if (off) extremes.forEach((e) => { e.t += off * 60000; });
+  return { source: 'Open-Meteo (modelo)', portName: null, datum: 'nivel medio del mar', offsetMin: off, extremes };
 }
 
 /** Presión horaria en el punto desde 3 días antes (para calcular la tendencia) */
@@ -539,11 +662,24 @@ async function fetchAll(q) {
     findMarinePoint(q.lat, q.lon, q.date),
     useMG ? fetchMGForecast(q.lat, q.lon, q.date, s) : Promise.reject(new Error('sin clave')),
     (async () => {
+      let mgError = useMG ? null : 'sin API Key de MeteoGalicia en este móvil';
       if (useMG) {
-        try { return await fetchMGTides(port.lat, port.lon, q.date, s); }
-        catch (e) { console.warn('Mareas MG:', e); }
+        try {
+          return await fetchMGTides(q.lat, q.lon, q.date, s);
+        } catch (e) {
+          // Punto demasiado lejos de la costa: se prueba con el puerto patrón
+          if (e.code === '217') {
+            try { return await fetchMGTides(port.lat, port.lon, q.date, s); } catch (e2) { mgError = e2.message; }
+          } else {
+            mgError = e.message;
+          }
+          console.warn('[Pesca Galicia] Mareas de MeteoGalicia:', mgError);
+        }
       }
-      return fetchOMTides(port, q.date);
+      const om = await fetchOMTides(port, q.date, s.tideOffsetMin);
+      om.mgError = mgError;
+      om.mgTried = useMG;
+      return om;
     })(),
     fetchPressureSeries(q.lat, q.lon, q.date),
     fetchIsobarGrid(q.date),
@@ -552,7 +688,10 @@ async function fetchAll(q) {
   if (fc.status === 'rejected') throw fc.reason;  // sin previsión no hay consulta útil
 
   const warnings = [];
-  if (useMG && mgFc.status === 'rejected') warnings.push(`MeteoGalicia no respondió (${mgFc.reason.message}); resumen con Open-Meteo.`);
+  if (useMG && mgFc.status === 'rejected') warnings.push(`Resumen de MeteoGalicia no disponible: ${mgFc.reason.message}. Se usa Open-Meteo.`);
+  if (tides.status === 'fulfilled' && tides.value.mgTried && tides.value.mgError) {
+    warnings.push(`Mareas de MeteoGalicia no disponibles: ${tides.value.mgError}. Se usan las de Open-Meteo corregidas ${tides.value.offsetMin >= 0 ? '+' : ''}${tides.value.offsetMin} min.`);
+  }
   if (marine.status === 'rejected') warnings.push('El servicio de oleaje no respondió.');
   if (tides.status === 'rejected') warnings.push('No se pudieron obtener las mareas.');
   if (pressure.status === 'rejected') warnings.push('No se pudo obtener la evolución de la presión.');
@@ -563,7 +702,11 @@ async function fetchAll(q) {
     forecast: fc.value,
     marine: marine.status === 'fulfilled' ? marine.value : null,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
-    tides: tides.status === 'fulfilled' ? addCoefficients(tides.value, port.springRange) : null,
+    tides: tides.status === 'fulfilled' ? (() => {
+      const t = addCoefficients(tides.value, port.springRange);
+      t.portDistKm = t.portLat != null ? haversineKm(q.lat, q.lon, t.portLat, t.portLon) : port.distKm;
+      return t;
+    })() : null,
     pressure: pressure.status === 'fulfilled' ? pressure.value : null,
     isobars: isobars.status === 'fulfilled' ? isobars.value : null,
     warnings,
@@ -691,6 +834,8 @@ const MG_SKY = {
   SHOWERS: ['Chubascos', '🌦️'], WEAK_SHOWERS: ['Chubascos débiles', '🌦️'], OVERCAST_AND_SHOWERS: ['Cubierto con chubascos', '🌧️'],
   DRIZZLE: ['Llovizna', '🌦️'], RAIN: ['Lluvia', '🌧️'], WEAK_RAIN: ['Lluvia débil', '🌧️'],
   STORMS: ['Tormentas', '⛈️'], STORM_THEN_CLOUDY: ['Tormenta y nubes', '⛈️'],
+  MOSTLY_CLOUDY: ['Muy nuboso', '☁️'], CLOUDY_AND_WEAK_SHOWERS: ['Nuboso con chubascos débiles', '🌦️'],
+  CLOUDY_AND_SNOW: ['Nuboso con nieve', '🌨️'], HAZE: ['Calima', '🌫️'],
   SNOW: ['Nieve', '🌨️'], INTERMITENT_SNOW: ['Nieve intermitente', '🌨️'], MELTED_SNOW: ['Aguanieve', '🌨️'], RAIN_HAIL: ['Lluvia y granizo', '⛈️'],
 };
 
@@ -1481,7 +1626,8 @@ function blockB(q, d) {
 /* ----- Bloque C: mareas ----- */
 function blockC(q, d) {
   const t = d.tides;
-  const head = `<h2>Mareas <span class="src">${t ? esc(t.source) : '–'}</span></h2>`;
+  const offTxt = t?.offsetMin ? ` · corregidas ${t.offsetMin > 0 ? '+' : ''}${t.offsetMin} min` : '';
+  const head = `<h2>Mareas <span class="src">${t ? esc(t.source) + offTxt : '–'}</span></h2>`;
   if (!t) return `<section class="block">${head}<div class="block-inner"><p class="note warn">No hay datos de marea disponibles.</p></div></section>`;
 
   const dayStart = naiveMs(`${q.date}T00:00`);
@@ -1513,17 +1659,28 @@ function blockC(q, d) {
   }).join('');
 
   const portName = t.portName || d.port.name;
+  const isOM = t.source.startsWith('Open');
+  let srcNote = '';
+  if (isOM) {
+    srcNote = `<p class="note ${t.mgTried ? 'warn' : ''}">${t.mgTried
+      ? `MeteoGalicia no dio las mareas: ${esc(t.mgError || 'motivo desconocido')}.`
+      : 'Sin API Key de MeteoGalicia en este móvil: mareas de Open-Meteo.'}
+      Horas de un modelo global${t.offsetMin ? `, corregidas ${t.offsetMin > 0 ? '+' : ''}${t.offsetMin} min (ajustable en Ajustes)` : ''}: contrástalas con una tabla oficial.</p>`;
+  } else if (t.refPortName && t.refPortName !== t.portName) {
+    srcNote = `<p class="note">Puerto de MeteoGalicia: ${esc(t.portName)} (puerto de referencia ${esc(t.refPortName)}).</p>`;
+  }
   return `
   <section class="block">
     ${head}
     <div class="block-inner">
-      <p class="port">${esc(portName)} <span class="src">a ${fmtNum(d.port.distKm, 1)} km de tu punto</span></p>
+      <p class="port">${esc(portName)} <span class="src">a ${fmtNum(t.portDistKm ?? d.port.distKm, 1)} km de tu punto</span></p>
       ${trend ? `<p class="trend">${trend}</p>` : ''}
       <table class="tides">
         <thead><tr><th>Marea</th><th>Hora</th><th>Altura</th><th>Coef.</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <p class="note">Alturas respecto al ${esc(t.datum)}.${anyEstimated ? ' *Coeficiente estimado a partir de la carrera de marea.' : ''}${t.source.startsWith('Open') ? ' Horas calculadas con un modelo global: pueden diferir unos minutos del anuario oficial.' : ''}</p>
+      <p class="note">Alturas respecto al ${esc(t.datum)}.${anyEstimated ? ' *Coeficiente estimado a partir de la carrera de marea.' : ''}</p>
+      ${srcNote}
     </div>
   </section>`;
 }
@@ -1700,6 +1857,7 @@ function init() {
 
   on('#btnGps', 'click', locateMe);
   on('#btnSettings', 'click', openSettings);
+  on('#btnMgTest', 'click', testMeteoGalicia);
   on('#dlgSettings', 'close', onSettingsClose);
   on('#btnQuery', 'click', consult);
   on('#btnSave', 'click', saveSpot);

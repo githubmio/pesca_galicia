@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '12' };
+const PG_SYNC = { version: '13' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -162,7 +162,8 @@ function buildExport(q, d, extra = {}) {
     const prev = [...ex].reverse().find((e) => e.t <= r0);
     const next = ex.find((e) => e.t > r0);
     mareas = {
-      puerto: d.tides.portName || d.port.name, distanciaKm: rnd(d.port.distKm), fuente: d.tides.source, referenciaAlturas: d.tides.datum,
+      puerto: d.tides.portName || d.port.name, distanciaKm: rnd(d.tides.portDistKm ?? d.port.distKm), fuente: d.tides.source, referenciaAlturas: d.tides.datum,
+      correccionMin: d.tides.offsetMin || 0, avisoMeteoGalicia: d.tides.mgTried ? (d.tides.mgError || null) : null,
       tendenciaAlInicio: prev && next ? (prev.type === 'low' ? 'subiendo' : 'bajando') : null,
       extremos: ex.filter((e) => e.t >= dayStart - 6 * H && e.t <= dayStart + 30 * H).map((e) => ({
         tipo: e.type === 'high' ? 'pleamar' : 'bajamar', fecha: naiveYMD(e.t), hora: naiveHM(e.t),

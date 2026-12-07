@@ -417,3 +417,8 @@ button, select, input { font: inherit; color: inherit; }
   #btnSync { padding: 0 10px; }
   #btnSync span { display: none; }
 }
+
+/* Diagnóstico de MeteoGalicia (v13) */
+.ok-text { color: #1B7F3B; font-weight: 700; }
+.warn-text { color: var(--alert); font-weight: 700; }
+#mgTest:empty { display: none; }

@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 12)
+# Pesca Galicia — PWA (versión 13)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -89,13 +89,26 @@ Con clave, el resumen del día y las mareas salen de MeteoGalicia; sin ella, tod
 1. Pide la clave gratuita de MeteoSIX en la web de MeteoGalicia.
 2. En cada móvil: engranaje → **API Key** → pegar → **Guardar ajustes**. Se guarda solo en ese móvil.
 
-No la pongas en `config.js` si el repositorio es público. Si el navegador bloquea las llamadas (CORS), monta un proxy y pon su URL en "URL base de la API". Ejemplo de Cloudflare Worker gratuito:
+No la pongas en `config.js` si el repositorio es público.
+
+La app usa la **API v5** de MeteoSIX (`https://servizos.meteogalicia.gal/apiv5`, manual v5.1). La misma clave de la v4 sirve; si algún móvil tenía guardada la dirección `apiv4`, la app la cambia sola.
+
+**Probar conexión con MeteoGalicia** (en Ajustes): pide las mareas y la previsión de hoy y dice si funcionan o el motivo exacto del fallo:
+
+| Mensaje | Qué hacer |
+|---|---|
+| La API Key no es válida (código 006) | Vuelve a pegar la clave, completa y sin espacios |
+| El navegador no pudo conectar (bloqueo CORS o servidor caído) | Monta el proxy de abajo y pon su URL en «URL base de la API» |
+| La dirección de la API no existe (HTTP 404) | Revisa «URL base de la API» |
+| Cualquier otro código | Viene explicado en el propio mensaje (capítulo 9 del manual) |
+
+Si el navegador bloquea las llamadas (CORS), monta un proxy y pon su URL en "URL base de la API". Ejemplo de Cloudflare Worker gratuito:
 
 ```js
 export default {
   async fetch(req) {
     const u = new URL(req.url);
-    const target = 'https://servizos.meteogalicia.gal/apiv4' + u.pathname + u.search;
+    const target = 'https://servizos.meteogalicia.gal/apiv5' + u.pathname + u.search;
     const r = await fetch(target);
     const h = new Headers(r.headers);
     h.set('Access-Control-Allow-Origin', '*');
@@ -103,6 +116,16 @@ export default {
   },
 };
 ```
+
+### Mareas: de dónde salen las horas
+
+1. **MeteoGalicia** (si hay API Key): pleamares y bajamares oficiales del puerto de MeteoGalicia más cercano a tu punto (15 puertos gallegos). Es la fuente buena.
+2. **Open-Meteo** si MeteoGalicia falla o no hay clave. Su modelo global adelanta la marea unos 30 minutos respecto al puerto, así que la app **suma una corrección**:
+   - por defecto `tideOffsetMin: 30` en `config.js`;
+   - cada móvil puede cambiarla en Ajustes, en «Corrección de mareas de Open-Meteo»;
+   - un puerto concreto puede llevar la suya, con `tideOffsetMin` en la lista `PORTS` de `app.js`.
+
+El bloque de mareas indica siempre la fuente, la corrección aplicada y, si MeteoGalicia falló, el motivo.
 
 ## 5. Exportar, analizar y sincronizar
 
@@ -131,7 +154,7 @@ Un fichero por previsión exportada, en la carpeta "Datos app pesca en Galicia":
   "schemaVersion": 1,
   "exportId": "uuid",                        // identificador único
   "exportedAt": "2026-12-06T09:40:00.000Z",  // UTC
-  "app": { "nombre": "Pesca Galicia", "version": "12" },
+  "app": { "nombre": "Pesca Galicia", "version": "13" },
   "consulta": {
     "lat": 42.5, "lon": -8.95, "fecha": "2026-12-07", "desde": 8, "hasta": 14,
     "zonaHoraria": "Europe/Madrid", "pesquero": "Nombre o null",
@@ -152,7 +175,7 @@ Un fichero por previsión exportada, en la carpeta "Datos app pesca en Galicia":
       "presion": { "inicioHpa", "cambio6hHpa", "escenario": "falling|rising|lowStable|highNew|highStable|normal", "titulo", "resumen", "comportamiento", "comoPescar": [], "horasPresionAlta" }
     },
     "marDeFondo": { "disponible", "alturaM", "periodoS", "direccion", "hayMarDeFondo", "nivel": 0-5, "clase", "veredicto", "energiaKwM", "rompienteM", "olaMaximaProbableM", "tendencia", "picoDia", "mezcla", "entradaCosta", "consejos": [] },
-    "mareas":     { "puerto", "fuente", "referenciaAlturas", "tendenciaAlInicio", "extremos": [ { "tipo": "pleamar|bajamar", "fecha", "hora", "alturaM", "coeficiente", "coeficienteEstimado", "enHorario" } ] },
+    "mareas":     { "puerto", "fuente", "referenciaAlturas", "correccionMin", "avisoMeteoGalicia", "tendenciaAlInicio", "extremos": [ { "tipo": "pleamar|bajamar", "fecha", "hora", "alturaM", "coeficiente", "coeficienteEstimado", "enHorario" } ] },
     "astro":      { "faseLunar", "iluminacionPct", "actividadLunar", "amanecer", "atardecer", "primeraLuz", "ultimaLuz", "salidaLuna", "puestaLuna", "periodosSolunares": [] },
     "isobaras":   { "hora", "presionPuntoHpa", "minGaliciaHpa", "maxGaliciaHpa" },
     "profundidadM": 6.4,
@@ -175,7 +198,7 @@ Para la otra app:
 |---|---|
 | Resumen del día | MeteoGalicia (con clave) o Open-Meteo Forecast |
 | Tabla hora a hora, mar de fondo, temperatura del agua | Open-Meteo Forecast + Marine |
-| Mareas | MeteoGalicia (con clave) o nivel del mar de Open-Meteo Marine en el puerto patrón |
+| Mareas | MeteoGalicia API v5 (con clave) o nivel del mar de Open-Meteo Marine en el puerto patrón, con corrección de hora |
 | Lubina | Reglas de `lubina.js` sobre los datos anteriores |
 | Luna y sol | SunCalc, en el propio móvil |
 | Batimetría | EMODnet Bathymetry |
@@ -186,11 +209,11 @@ Para la otra app:
 
 Cambia la misma versión en los cinco sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="12">` y el texto "Versión de la app: 12"
+- `index.html`: `<meta name="app-version" content="13">` y el texto "Versión de la app: 13"
 - `app.js`: `APP_VERSION`
 - `lubina.js`: `version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v12'`
+- `sw.js`: `VERSION = 'pg-v13'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 
