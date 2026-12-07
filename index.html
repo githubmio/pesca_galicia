@@ -1,162 +1,649 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0E2A3F">
-  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version y PG_SYNC.version -->
-  <meta name="app-version" content="12">
-  <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
-  <title>Pesca Galicia</title>
-
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
-
-  <!-- Leaflet (≈40 KB gzip) y SunCalc (≈3 KB) desde CDN, versiones fijadas -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b4a5c">
+<title>Lo que hemos pescado</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: libreta de pesca, directa y amable; se usa con las manos mojadas.
+   IDEA: el cuaderno de capturas de un barco: fichas por jornada, sellos de fecha.
+   PICTURE: el propio formulario; cabecera con la línea del agua.
+   COLOUR and TYPE: azul petróleo atlántico, espuma, naranja boya. Barlow / Barlow Condensed para cifras.
+   LAYOUT: una columna en móvil, navegación inferior; dos columnas en escritorio para el análisis. */
+:root{color-scheme:light dark;
+--bg:light-dark(#eef3f2,#08161b);--card:light-dark(#ffffff,#0f242b);--ink:light-dark(#0f2128,#e5eff0);
+--mut:light-dark(#5a6f76,#8ea5ab);--line:light-dark(#d6e1e0,#1f3a42);--sea:#0b4a5c;--sea2:light-dark(#0e6a7e,#3fa3b5);
+--buoy:#ff5a36;--buoyInk:light-dark(#c2381a,#ff8a6b);--chip:light-dark(#e6efee,#163139);--ok:light-dark(#1f7a4d,#5fd39a);--err:light-dark(#c0261b,#ff7a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+.top{background:var(--sea);color:#f2fbfb;position:sticky;top:0;z-index:20}
+.top .in{max-width:1100px;margin:auto;display:flex;align-items:center;gap:12px;padding:12px max(4vw,14px) 10px}
+.top h1{font:700 22px/1.05 "Barlow Condensed",Barlow,sans-serif;margin:0;flex:1;letter-spacing:.2px}
+.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media(max-width:480px){.top h1{font-size:20px}.pill{max-width:42vw;overflow:hidden}.pill span{overflow:hidden;text-overflow:ellipsis}}
+.top h1 small{overflow:hidden;text-overflow:ellipsis;display:block;font:500 13px Barlow,sans-serif;opacity:.75}
+.wave{display:block;width:100%;height:10px;color:var(--sea);background:var(--bg)}
+.pill{border:0;border-radius:99px;padding:7px 12px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:#9fb8bd}
+.pill.ok i{background:#5fe0a0}.pill.pend i{background:var(--buoy)}.pill.busy i{background:#ffd166;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+main{max-width:1100px;margin:auto;padding:6px max(4vw,14px) 24px}
+.view{display:none}.view.on{display:block}
+h2{font:700 26px/1.1 "Barlow Condensed",Barlow,sans-serif;margin:14px 0 10px;text-wrap:balance}
+h3{font:700 18px/1.2 Barlow,sans-serif;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 1px 0 rgba(0,0,0,.03)}
+.field{margin:0 0 16px}
+.lbl{font-weight:600;font-size:15px;margin:0 0 6px;display:flex;gap:6px;align-items:baseline}
+.lbl .req{color:var(--buoyInk)}.lbl .opt{color:var(--mut);font-weight:500;font-size:13px}
+.err{color:var(--err);font-size:14px;font-weight:600}.err:empty{display:none}
+.hint{color:var(--mut);font-size:14px;margin-top:6px}
+input[type=text],input[type=date],input[type=number],input[type=search],select,textarea{width:100%;border:1.5px solid var(--line);background:light-dark(#fbfdfd,#0b1d23);border-radius:12px;padding:11px 12px;font-size:16px;min-height:46px}
+textarea{min-height:70px;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--sea2) 45%,transparent);outline-offset:1px;border-color:var(--sea2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--line);background:var(--chip);border-radius:99px;padding:8px 14px;min-height:42px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;font-weight:500;font-size:15px}
+.chip svg{width:20px;height:20px;flex:none}
+.chip[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:#fff}
+.chip.s{min-height:36px;padding:5px 12px;font-size:14px;background:transparent}
+.chip.s[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:#fff}
+.sugg{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}.sugg::-webkit-scrollbar{display:none}
+.sugg .chip{flex:none}
+.new{font-size:13px;color:var(--ok);align-self:center;white-space:nowrap}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0 16px}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:8px}
+.seg button{border:0;background:transparent;padding:9px 16px;min-height:42px;cursor:pointer;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--sea);color:#fff}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper button{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--chip);font-size:22px;cursor:pointer}
+.stepper input{width:80px;text-align:center;font:700 22px "Barlow Condensed",sans-serif}
+.wrow{display:flex;gap:8px}.wrow input{flex:1}
+.btn{border:0;border-radius:12px;padding:12px 18px;min-height:46px;font-weight:700;cursor:pointer;background:var(--chip);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--buoy);color:#fff;font-size:17px}
+.btn.sea{background:var(--sea);color:#fff}
+.btn.ghost{background:transparent;border:1.5px solid var(--line)}
+.btn.danger{background:transparent;color:var(--err);border:1.5px solid color-mix(in srgb,var(--err) 40%,transparent)}
+.btn.wide{width:100%}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+details>summary{cursor:pointer;font-weight:600;color:var(--sea2);padding:6px 0;list-style:none}
+details>summary::before{content:"+ "}details[open]>summary::before{content:"− "}
+.active{background:var(--sea);color:#eaf7f8;border:0;position:relative;overflow:hidden}
+.active .date{font:700 30px/1 "Barlow Condensed",sans-serif}
+.active .place{font-size:18px;font-weight:600;margin:4px 0 10px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{background:rgba(255,255,255,.13);border-radius:8px;padding:3px 9px;font-size:14px;display:inline-flex;gap:5px;align-items:center}
+.tag svg{width:16px;height:16px}
+.card .tag{background:var(--chip)}.card.active .tag{background:rgba(255,255,255,.16);color:#fff}
+.active .btns{margin-top:14px}.active .btn{background:rgba(255,255,255,.15);color:#fff}
+.caps{list-style:none;margin:0;padding:0}
+.caps li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.caps li:first-child{border-top:0}
+.caps .n{font:700 22px/1 "Barlow Condensed",sans-serif;color:var(--buoyInk);width:36px;text-align:center;flex:none}
+.caps .t{flex:1}.caps .t b{font-size:16px}.caps .t div{color:var(--mut);font-size:14px}
+.ib{border:0;background:var(--chip);border-radius:10px;min-width:44px;height:44px;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.ib svg{width:20px;height:20px}
+.month{font:700 15px Barlow,sans-serif;color:var(--mut);margin:18px 2px 8px;display:flex;justify-content:space-between}
+.jo{display:flex;gap:14px;align-items:flex-start;cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px;width:100%;text-align:left}
+.jo .d{width:48px;text-align:center;flex:none;border-right:1px solid var(--line);padding-right:10px}
+.jo .d b{display:block;font:700 28px/1 "Barlow Condensed",sans-serif}.jo .d span{font-size:13px;color:var(--mut)}
+.jo .b{flex:1}.jo .b .p{font-weight:700}.jo .b .m{font-size:14px;color:var(--mut)}
+.jo .tot{font:700 26px/1 "Barlow Condensed",sans-serif;color:var(--buoyInk);text-align:right}.jo .tot small{display:block;font:500 12px Barlow;color:var(--mut)}
+.sp{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.sp span{font-size:13px;background:var(--chip);border-radius:6px;padding:1px 7px}
+.warn{color:var(--buoyInk);font-size:13px;font-weight:700}
+.jdet{border:1px solid var(--line);border-top:0;border-radius:0 0 14px 14px;margin:-12px 0 10px;padding:14px;background:var(--card)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi b{display:block;font:700 clamp(26px,5vw,34px)/1 "Barlow Condensed",sans-serif;color:var(--sea2)}
+.kpi span{font-size:14px;color:var(--mut)}.kpi small{display:block;font-size:13px;color:var(--mut);margin-top:3px}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 12px}
+.crumbs .c{background:var(--sea);color:#fff;border:0;border-radius:99px;padding:6px 12px;cursor:pointer;font-weight:600;font-size:14px;min-height:36px}
+.crumbs .c.root{background:var(--chip);color:var(--ink)}
+.scrollx{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}.scrollx .chip{flex:none}
+.bars{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.bar{display:grid;grid-template-columns:minmax(90px,34%) 1fr auto;gap:10px;align-items:center;border:0;background:transparent;padding:6px 4px;border-radius:8px;cursor:pointer;text-align:left;min-height:40px}
+.bar:hover{background:var(--chip)}
+.bar .l{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .tr{height:18px;background:var(--chip);border-radius:5px;overflow:hidden}
+.bar .tr i{display:block;height:100%;background:var(--sea2);border-radius:5px}
+.bar:first-child .tr i{background:var(--buoy)}
+.bar .v{font:700 17px "Barlow Condensed",sans-serif;text-align:right;white-space:nowrap;min-width:64px}.bar .v small{font:500 12px Barlow;color:var(--mut);margin-left:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600;white-space:nowrap}
+td.num{text-align:right;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--chip)}
+.mx td,.mx th{text-align:center;white-space:nowrap}.mx th:first-child,.mx td:first-child{text-align:left;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.mx td.cell{font-weight:700;cursor:pointer}
+.grid2{display:grid;gap:14px}
+@media(min-width:900px){.grid2{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.grid2>.card{margin:0}}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;z-index:30;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs a{flex:1;max-width:180px;text-align:center;padding:9px 4px 8px;color:var(--mut);text-decoration:none;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:60px}
+nav.tabs a svg{width:24px;height:24px}
+nav.tabs a.on{color:var(--sea2)}nav.tabs a.on svg{color:var(--buoy)}
+.sheetbg{position:fixed;inset:0;background:rgba(3,15,20,.55);z-index:50;display:none;align-items:flex-end;justify-content:center}
+.sheetbg.on{display:flex}
+.sheet{background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px max(4vw,14px) calc(20px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.sheetbg{align-items:center}.sheet{border-radius:20px}}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#0f2128;color:#fff;border-radius:12px;padding:10px 14px;display:none;gap:12px;align-items:center;z-index:60;box-shadow:0 6px 24px rgba(0,0,0,.25);max-width:92vw}
+.toast.on{display:flex}.toast button{background:transparent;border:0;color:#ffb39f;font-weight:700;cursor:pointer;padding:6px}
+.empty{color:var(--mut);text-align:center;padding:20px}
+.muted{color:var(--mut)}.small{font-size:14px}
+code{background:var(--chip);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+ol.help li{margin-bottom:6px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut);font-size:12px}.stack td:empty{display:none}.bar{grid-template-columns:minmax(80px,38%) 1fr auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
 </head>
 <body>
+<header class="top"><div class="in">
+  <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32c8-12 22-16 34-10l12-8-3 18 3 18-12-8C30 48 16 44 8 32z" fill="#f2fbfb"/><circle cx="20" cy="29" r="3" fill="#0b4a5c"/><circle cx="52" cy="12" r="5" fill="#ff5a36"/></svg>
+  <h1>Lo que hemos pescado<small id="sub">Cuaderno de capturas</small></h1>
+  <button class="pill" id="pill" type="button"><i></i><span>Solo en este móvil</span></button>
+</div>
+<svg class="wave" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0h100v4c-8 4-17 4-25 0s-17-4-25 0-17 4-25 0S8 0 0 4z" fill="currentColor"/></svg>
+</header>
 
-  <!-- ===================== MAPA ===================== -->
-  <div id="map" role="application" aria-label="Mapa de Galicia. Toca para elegir el punto de pesca."></div>
+<main>
+  <section class="view" id="v-pescar"></section>
+  <section class="view" id="v-jornadas"></section>
+  <section class="view" id="v-analisis"></section>
+  <section class="view" id="v-datos"></section>
+</main>
 
-  <div class="map-tools">
-    <button id="btnGps" class="fab" type="button" aria-label="Mi ubicación" title="Mi ubicación">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg>
-    </button>
-    <button id="btnSettings" class="fab" type="button" aria-label="Ajustes de MeteoGalicia" title="Ajustes">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>
-    </button>
+<nav class="tabs" aria-label="Secciones">
+  <a href="#pescar" data-v="pescar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Pescar</a>
+  <a href="#jornadas" data-v="jornadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Jornadas</a>
+  <a href="#analisis" data-v="analisis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V4M19 20v-7"/></svg>Análisis</a>
+  <a href="#datos" data-v="datos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8H7z"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>Drive y datos</a>
+</nav>
+
+<div class="sheetbg" id="sheetbg"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
+<div class="toast" id="toast"><span></span><button type="button">Deshacer</button></div>
+
+<script>
+{
+const SEED = {"jornadas":[{"id":"j001","fecha":"2026-05-23","lugar":"Portomarín 1ª zona","momento":"Amanecer","tiempo":"Lluvioso","luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j002","fecha":"2026-05-29","lugar":"Portomarín 1ª zona","momento":"Anochecer","tiempo":"Despejado","luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Poniendose el sol","origen":"excel"},{"id":"j003","fecha":"2026-06-06","lugar":"Playa Area Longa (San Miguel de Reinante)","momento":"Anochecer","tiempo":null,"luna":"Otra","entorno":"Mar","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Marea alta entre rocas","origen":"excel"},{"id":"j004","fecha":"2026-06-14","lugar":"Portomarín 1ª zona","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Nueva","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Sol y calor","origen":"excel"},{"id":"j005","fecha":"2026-06-14","lugar":"Portomarín 1ª zona","momento":"Amanecer","tiempo":"Cubierto","luna":"En 5 días Nueva","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Cubierto poquita niebla","origen":"excel"},{"id":"j006","fecha":"2026-06-14","lugar":"Portomarín 1ª zona","momento":"Amanecer","tiempo":"Nubes y claros","luna":"En 5 días Nueva","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Algo cubierto","origen":"excel"},{"id":"j007","fecha":"2026-06-26","lugar":"Portomarín 1ª zona","momento":"Amanecer","tiempo":"Cubierto","luna":"En 5 días Llena","entorno":"Embalse","temperatura":20,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Nuboso 20 grados","origen":"excel"},{"id":"j008","fecha":"2026-06-26","lugar":"Portomarín 1ª zona","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":25,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: Soleadao 25 grados","origen":"excel"},{"id":"j009","fecha":"2026-06-29","lugar":"Portomarín sitio AC","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j010","fecha":"2026-06-29","lugar":"Portomarín sitio AC","momento":"Anochecer","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j011","fecha":"2026-06-30","lugar":"Portomarín sitio AC","momento":"Amanecer","tiempo":"Nubes y claros","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j012","fecha":"2026-06-30","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j013","fecha":"2026-06-30","lugar":"Portomarín sitio AC","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j014","fecha":"2026-07-05","lugar":"Playa de perros cerca de Area Longa","momento":"Media mañana","tiempo":null,"luna":"Otra","entorno":"Mar","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j015","fecha":"2026-07-05","lugar":"Rocas cerca playa As Pasadas","momento":"Media mañana","tiempo":null,"luna":"Otra","entorno":"Mar","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j016","fecha":"2026-07-11","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":"Despejado","luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j017","fecha":"2026-07-30","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j018","fecha":"2026-07-02","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j019","fecha":"2026-08-03","lugar":"Rocas cerca playa As Pasadas","momento":"Media tarde","tiempo":null,"luna":"Otra","entorno":"Mar","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j020","fecha":"2026-08-05","lugar":"Portomarín 1ª zona","momento":"Media mañana","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j021","fecha":"2026-08-08","lugar":"Puerto de Celeiro (Viveiro)","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j022","fecha":"2026-08-09","lugar":"Puente entrada Portomarín","momento":"Media tarde","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j023","fecha":"2026-07-02","lugar":"Francos cola del embalse","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j024","fecha":"2026-07-02","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":"Despejado","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j025","fecha":"2026-07-12","lugar":"Portomarín sitio AC, pero debajo del puente","momento":"Mediodía","tiempo":"Nubes y claros","luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: nuboso-sol","origen":"excel"},{"id":"j026","fecha":"2026-07-31","lugar":"Puente Portomarín restaurante","momento":"Mediodía","tiempo":"Cubierto","luna":"En 5 días Llena","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j027","fecha":"2026-08-12","lugar":"Puente entrada Portomarín","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j028","fecha":"2026-08-14","lugar":"Playa de Cariño","momento":"Noche 1ª parte","tiempo":null,"luna":"En 5 días Nueva","entorno":"Mar","temperatura":null,"momentoMar":"En otro momento","viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: mar en calma como piscina","origen":"excel"},{"id":"j029","fecha":"2026-08-15","lugar":"Puerto de Cariño","momento":"Noche 1ª parte","tiempo":null,"luna":"En 5 días Nueva","entorno":"Puerto","temperatura":null,"momentoMar":"En otro momento","viento":null,"fuerzaViento":null,"notas":"Tiempo anotado: mar en calma como piscina","origen":"excel"},{"id":"j030","fecha":"2026-08-19","lugar":"Rocas cerca playa As Pasadas","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Mar","temperatura":null,"momentoMar":"En otro momento","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j031","fecha":"2026-08-21","lugar":"Puerto de Celeiro (Viveiro)","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"120' antes/después PLEAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j032","fecha":"2026-08-22","lugar":"Puerto de Celeiro (Viveiro)","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"60' antes/después PLEAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j033","fecha":"2026-08-23","lugar":"Puerto de Celeiro (Viveiro)","momento":"Amanecer","tiempo":"Lluvioso","luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"60' antes/después BAJAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j034","fecha":"2026-08-23","lugar":"Puerto de Celeiro (Viveiro)","momento":"Amanecer","tiempo":"Lluvioso","luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"120' antes/después BAJAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j035","fecha":"2026-09-03","lugar":"Puerto de Celeiro (Viveiro)","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"120' antes/después BAJAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j036","fecha":"2026-09-03","lugar":"Antes del puerto de Celeiro (Viveiro)","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j037","fecha":"2026-09-06","lugar":null,"momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j038","fecha":"2026-09-14","lugar":"Portosín","momento":"Anochecer","tiempo":null,"luna":"En 5 días Nueva","entorno":"Puerto","temperatura":null,"momentoMar":"60' antes/después PLEAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j039","fecha":"2026-09-19","lugar":"Curso Insua de Seivane","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Río","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j040","fecha":"2026-09-20","lugar":"Curso Insua de Seivane","momento":"Media mañana","tiempo":null,"luna":"Otra","entorno":"Río","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j041","fecha":"2026-09-27","lugar":"Playa Louro","momento":"Amanecer","tiempo":null,"luna":"En 5 días Llena","entorno":"Mar","temperatura":null,"momentoMar":"60' antes/después BAJAMAR","viento":"Norte","fuerzaViento":"Flojo","notas":"Tiempo anotado: holas y espuma blanca · Justo luna llena","origen":"excel"},{"id":"j042","fecha":"2026-10-01","lugar":"Portosín","momento":"Anochecer","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"60' antes/después PLEAMAR","viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j043","fecha":"2026-10-07","lugar":null,"momento":"Noche 1ª parte","tiempo":null,"luna":"En 5 días Nueva","entorno":"Puerto","temperatura":null,"momentoMar":"En otro momento","viento":null,"fuerzaViento":"Flojo","notas":null,"origen":"excel"},{"id":"j044","fecha":"2026-10-07","lugar":null,"momento":"Noche 2ª parte","tiempo":null,"luna":"En 5 días Nueva","entorno":"Puerto","temperatura":null,"momentoMar":"En otro momento","viento":null,"fuerzaViento":"Flojo","notas":null,"origen":"excel"},{"id":"j045","fecha":"2026-10-12","lugar":"Playa Area Longa (San Miguel de Reinante)","momento":"Amanecer","tiempo":"Cubierto","luna":"En 5 días Nueva","entorno":"Mar","temperatura":null,"momentoMar":"120' antes/después PLEAMAR","viento":null,"fuerzaViento":"Flojo","notas":"Tiempo anotado: sin viento, cubierto, oleaje 1.5 a 2 metros de ola","origen":"excel"},{"id":"j046","fecha":"2026-10-17","lugar":"Castro del embalse","momento":"Mediodía","tiempo":null,"luna":"Otra","entorno":"Embalse","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":"Fuerte","notas":null,"origen":"excel"},{"id":"j047","fecha":"2026-10-18","lugar":null,"momento":"Anochecer","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":"Noreste","fuerzaViento":"Muy fuerte","notas":null,"origen":"excel"},{"id":"j048","fecha":"2026-10-29","lugar":"Portosín","momento":"Anochecer","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":"60' antes/después PLEAMAR","viento":null,"fuerzaViento":"Nada","notas":null,"origen":"excel"},{"id":"j049","fecha":"2026-10-31","lugar":null,"momento":null,"tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"},{"id":"j050","fecha":"2026-11-19","lugar":"Portosín","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":"Sur","fuerzaViento":"Fuerte","notas":null,"origen":"excel"},{"id":"j051","fecha":"2026-12-30","lugar":"Portosín","momento":"Noche 1ª parte","tiempo":null,"luna":"Otra","entorno":"Puerto","temperatura":null,"momentoMar":null,"viento":null,"fuerzaViento":null,"notas":null,"origen":"excel"}],"capturas":[{"id":"c001","jornadaId":"j001","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":400,"longitudCm":null,"cana":"caña roja","senuelo":"Popper","cebo":null,"detalle":null,"origen":"excel"},{"id":"c002","jornadaId":"j002","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":450,"longitudCm":null,"cana":"caña roja","senuelo":"Popper","cebo":null,"detalle":null,"origen":"excel"},{"id":"c003","jornadaId":"j003","quien":"Jose","pez":"Sargo","cantidad":1,"tamano":"Mediano","pesoG":500,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"langostino + plomo 30gr","origen":"excel"},{"id":"c004","jornadaId":"j004","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":4500,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":"maiz + plomo 30gr","origen":"excel"},{"id":"c005","jornadaId":"j005","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":2500,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c006","jornadaId":"j005","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":1500,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c007","jornadaId":"j006","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":1800,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c008","jornadaId":"j007","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":900,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c009","jornadaId":"j007","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":900,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c010","jornadaId":"j008","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":2000,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c011","jornadaId":"j009","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":800,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c012","jornadaId":"j009","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":1500,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c013","jornadaId":"j009","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":300,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c014","jornadaId":"j009","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":1000,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c015","jornadaId":"j009","quien":"Jose","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":80,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c016","jornadaId":"j009","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":300,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c017","jornadaId":"j009","quien":"Jose","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":1000,"longitudCm":null,"cana":"caña Miguel","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c018","jornadaId":"j010","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Grande","pesoG":700,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c019","jornadaId":"j011","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":2000,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c020","jornadaId":"j012","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":600,"longitudCm":null,"cana":"caña negra","senuelo":"Vinilo río","cebo":null,"detalle":null,"origen":"excel"},{"id":"c021","jornadaId":"j012","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":500,"longitudCm":null,"cana":"caña negra","senuelo":"Vinilo río","cebo":null,"detalle":null,"origen":"excel"},{"id":"c022","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c023","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c024","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c025","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c026","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c027","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c028","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c029","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c030","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c031","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c032","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c033","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c034","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c035","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c036","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c037","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c038","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c039","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c040","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c041","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c042","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c043","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c044","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c045","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c046","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c047","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c048","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c049","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c050","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c051","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c052","jornadaId":"j013","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":null,"origen":"excel"},{"id":"c053","jornadaId":"j014","quien":"Jose","pez":"Lubina","cantidad":1,"tamano":"Pequeño","pesoG":300,"longitudCm":null,"cana":"caña roja","senuelo":"Minou","cebo":null,"detalle":"minou azul largo playa Phising","origen":"excel"},{"id":"c054","jornadaId":"j015","quien":"Jose","pez":"Lubina","cantidad":1,"tamano":"Mediano","pesoG":600,"longitudCm":null,"cana":"caña negra","senuelo":"Minou","cebo":null,"detalle":"minou verde para roca de Phising","origen":"excel"},{"id":"c055","jornadaId":"j015","quien":"Jose","pez":"Lubina","cantidad":1,"tamano":"Mediano","pesoG":900,"longitudCm":null,"cana":"caña negra","senuelo":"Minou","cebo":null,"detalle":"minou verde para roca de Phising","origen":"excel"},{"id":"c056","jornadaId":"j016","quien":"Jose","pez":"Carpa","cantidad":7,"tamano":"Grande","pesoG":1500,"longitudCm":null,"cana":"caña naranja","senuelo":"Cebador","cebo":null,"detalle":null,"origen":"excel"},{"id":"c057","jornadaId":"j016","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Grande","pesoG":3000,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c058","jornadaId":"j016","quien":"Dani","pez":"Black bass","cantidad":2,"tamano":"Mediano","pesoG":800,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c059","jornadaId":"j016","quien":"Dani","pez":"Black bass mini","cantidad":4,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c060","jornadaId":"j017","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c061","jornadaId":"j018","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c062","jornadaId":"j019","quien":"Dani","pez":"Gobio de roca","cantidad":2,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"boya con plomo movil y langostino","origen":"excel"},{"id":"c063","jornadaId":"j019","quien":"Jose","pez":"Gobio de roca","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"boya con plomo movil y langostino","origen":"excel"},{"id":"c064","jornadaId":"j020","quien":"Dani","pez":"Carpa","cantidad":5,"tamano":"Pequeño","pesoG":900,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Maiz","detalle":"plomo movil y maiz con cebador","origen":"excel"},{"id":"c065","jornadaId":"j020","quien":"Jose","pez":"Carpa","cantidad":3,"tamano":"Pequeño","pesoG":900,"longitudCm":null,"cana":"caña Miguel","senuelo":null,"cebo":"Maiz","detalle":"plomo movil y maiz con cebador","origen":"excel"},{"id":"c066","jornadaId":"j021","quien":"Dani","pez":"Faneca","cantidad":1,"tamano":"Pequeño","pesoG":80,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Coreano rojo","detalle":"plomo móvil y coreano rojo","origen":"excel"},{"id":"c067","jornadaId":"j021","quien":"Dani","pez":"Sargo","cantidad":1,"tamano":"Pequeño","pesoG":300,"longitudCm":null,"cana":"caña Miguel","senuelo":null,"cebo":"Pollo","detalle":"plomo móvil y pollo","origen":"excel"},{"id":"c068","jornadaId":"j021","quien":"Dani","pez":"Congrio","cantidad":1,"tamano":"Pequeño","pesoG":300,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Pollo","detalle":"plomo móvil y pollo","origen":"excel"},{"id":"c069","jornadaId":"j022","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Pequeño","pesoG":350,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c070","jornadaId":"j022","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Pequeño","pesoG":350,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c071","jornadaId":"j022","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Pequeño","pesoG":350,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c072","jornadaId":"j022","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Pequeño","pesoG":350,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c073","jornadaId":"j022","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Grande","pesoG":2500,"longitudCm":null,"cana":"caña negra","senuelo":"Crack bait","cebo":null,"detalle":null,"origen":"excel"},{"id":"c074","jornadaId":"j023","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":5500,"longitudCm":null,"cana":"caña naranja","senuelo":"Cebador","cebo":null,"detalle":null,"origen":"excel"},{"id":"c075","jornadaId":"j023","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":4800,"longitudCm":null,"cana":"caña naranja","senuelo":"Cebador","cebo":null,"detalle":null,"origen":"excel"},{"id":"c076","jornadaId":"j023","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Grande","pesoG":2000,"longitudCm":null,"cana":"caña naranja","senuelo":"Cebador","cebo":null,"detalle":null,"origen":"excel"},{"id":"c077","jornadaId":"j023","quien":"Dani","pez":"Carpa","cantidad":1,"tamano":"Pequeño","pesoG":800,"longitudCm":null,"cana":"caña naranja","senuelo":"Cebador","cebo":null,"detalle":null,"origen":"excel"},{"id":"c078","jornadaId":"j024","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":550,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c079","jornadaId":"j024","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":550,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c080","jornadaId":"j024","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":550,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c081","jornadaId":"j024","quien":"Jose","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":550,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c082","jornadaId":"j025","quien":"Dani","pez":"Black bass","cantidad":6,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Cucharilla","cebo":null,"detalle":"Peso anotado: pequeños","origen":"excel"},{"id":"c083","jornadaId":"j025","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Grande","pesoG":3000,"longitudCm":null,"cana":"caña negra","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c084","jornadaId":"j026","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":100,"longitudCm":null,"cana":"caña roja","senuelo":"Rappala","cebo":null,"detalle":null,"origen":"excel"},{"id":"c085","jornadaId":"j027","quien":"Jose","pez":"Black bass","cantidad":4,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Crack bait","cebo":null,"detalle":"cogí una de unos 2kg","origen":"excel"},{"id":"c086","jornadaId":"j027","quien":"Jose","pez":"Black bass","cantidad":2,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Vinilo de gusano","cebo":null,"detalle":null,"origen":"excel"},{"id":"c087","jornadaId":"j027","quien":"Dani","pez":"Black bass","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña roja","senuelo":"Chatter bait","cebo":null,"detalle":null,"origen":"excel"},{"id":"c088","jornadaId":"j028","quien":"Jose","pez":"Lubina","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Minou","cebo":null,"detalle":null,"origen":"excel"},{"id":"c089","jornadaId":"j029","quien":"Jose","pez":"Congrio","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":null,"origen":"excel"},{"id":"c090","jornadaId":"j029","quien":"Dani","pez":"Congrio","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña Miguel","senuelo":null,"cebo":"Langostino","detalle":null,"origen":"excel"},{"id":"c091","jornadaId":"j030","quien":"Jose","pez":"Boga","cantidad":1,"tamano":"Mediano","pesoG":400,"longitudCm":30.0,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"con boya 4,5€ · Peso anotado: 400 gr 30 cm","origen":"excel"},{"id":"c092","jornadaId":"j031","quien":"Jose","pez":"Sargo","cantidad":1,"tamano":"Mediano","pesoG":400,"longitudCm":29.0,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"plomo corrido 40gr · Peso anotado: 29 cm 400 gr","origen":"excel"},{"id":"c093","jornadaId":"j032","quien":"Jose","pez":"Congrio","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Langostino","detalle":"plomo corrido 40gr · Peso anotado: enano","origen":"excel"},{"id":"c094","jornadaId":"j033","quien":"Jose","pez":"Lubina","cantidad":2,"tamano":"Mediano","pesoG":1000,"longitudCm":43.0,"cana":"caña negra","senuelo":"Minou","cebo":null,"detalle":"el verde ko el más grande de Gus · Peso anotado: 1 kg 41cm y 43cm","origen":"excel"},{"id":"c095","jornadaId":"j034","quien":"Jose","pez":"Lubina","cantidad":3,"tamano":"Grande","pesoG":350,"longitudCm":null,"cana":"caña negra","senuelo":"Minou","cebo":null,"detalle":"el verde ko el más grande de Gus","origen":"excel"},{"id":"c096","jornadaId":"j035","quien":"Jose","pez":"Congrio","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Sardina","detalle":"cebando con sardina · Peso anotado: pequeño","origen":"excel"},{"id":"c097","jornadaId":"j035","quien":"Jose","pez":"Sargo","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Sardina","detalle":"cebando con sardina · Peso anotado: pequeño","origen":"excel"},{"id":"c098","jornadaId":"j035","quien":"Jose","pez":"Jurel","cantidad":4,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Pollo","detalle":"cebando con sardina · Peso anotado: pequeño","origen":"excel"},{"id":"c099","jornadaId":"j035","quien":"Dani","pez":"Jurel","cantidad":3,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Jigs","cebo":null,"detalle":"cebando con sardina · Peso anotado: pequeño","origen":"excel"},{"id":"c100","jornadaId":"j035","quien":"Dani","pez":"Chopa","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Sardina","detalle":"cebando con sardina · Peso anotado: pequeño","origen":"excel"},{"id":"c101","jornadaId":"j036","quien":"Dani","pez":"Muxo","cantidad":1,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña enana","senuelo":null,"cebo":"Pan","detalle":"Peso anotado: grande","origen":"excel"},{"id":"c102","jornadaId":"j037","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra acantilados","senuelo":"Popper","cebo":null,"detalle":"Peso anotado: pequeño","origen":"excel"},{"id":"c103","jornadaId":"j037","quien":"Dani","pez":"Black bass mini","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra acantilados","senuelo":"Popper","cebo":null,"detalle":"Peso anotado: pequeño","origen":"excel"},{"id":"c104","jornadaId":"j038","quien":"Dani","pez":"Abadejo","cantidad":3,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":"Metralleta","cebo":null,"detalle":"Peso anotado: pequeño","origen":"excel"},{"id":"c105","jornadaId":"j039","quien":"Dani","pez":"Bordallo/Escalo","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"Otra","senuelo":"Pluma hundida","cebo":null,"detalle":"Peso anotado: pequeño","origen":"excel"},{"id":"c106","jornadaId":"j040","quien":"Dani","pez":"Pez común rio","cantidad":5,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña roja","senuelo":"Pluma hundida","cebo":null,"detalle":null,"origen":"excel"},{"id":"c107","jornadaId":"j041","quien":"Jose","pez":"Lubina","cantidad":1,"tamano":"Pequeño","pesoG":250,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Sardina","detalle":"gameta de fluorocarbono 1,5 metros sardinilla plomo de 80 gramos . 1h antes del cambio de marea. Coincidió 1 h antes de que empezara a bajar la marea y un poco después del amanecer, es decir del cambio de luz. Excepto en Cariño siempre he pescado al amanecer","origen":"excel"},{"id":"c108","jornadaId":"j041","quien":"Jose","pez":"Rodaballo","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Sardina","detalle":"gameta de fluorocarbono 1,5 metros sardinilla plomo de 80 gramos","origen":"excel"},{"id":"c109","jornadaId":"j042","quien":"Jose","pez":"Muxo","cantidad":2,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña negra acantilados","senuelo":null,"cebo":"Sardina","detalle":"flotador 10 gr","origen":"excel"},{"id":"c110","jornadaId":"j042","quien":"Dani","pez":"Muxo","cantidad":1,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña negra","senuelo":null,"cebo":"Sardina","detalle":"flotador 10 gr","origen":"excel"},{"id":"c111","jornadaId":"j043","quien":"Jose","pez":"Congrio","cantidad":3,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Calamar","detalle":null,"origen":"excel"},{"id":"c112","jornadaId":"j043","quien":"Jose","pez":"Herrera","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Calamar","detalle":null,"origen":"excel"},{"id":"c113","jornadaId":"j044","quien":"Jose","pez":"Breca","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Calamar","detalle":null,"origen":"excel"},{"id":"c114","jornadaId":"j044","quien":"Jose","pez":"Cabria","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Calamar","detalle":null,"origen":"excel"},{"id":"c115","jornadaId":"j044","quien":"Jose","pez":"Gobio de roca","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja","senuelo":null,"cebo":"Calamar","detalle":null,"origen":"excel"},{"id":"c116","jornadaId":"j045","quien":"Jose","pez":"Sargo","cantidad":2,"tamano":"Mediano","pesoG":575,"longitudCm":null,"cana":"Caña Surf Casting 4.2","senuelo":null,"cebo":"Calamar","detalle":"Boya 80 gr móvil 1 m + gameta 1,5 m + anzuelo 2/0 Hilo 0,35 y fluorocarbono en la gameta · Peso anotado: 650 gr + 500 gr","origen":"excel"},{"id":"c117","jornadaId":"j046","quien":"Dani","pez":"Black bass","cantidad":2,"tamano":"Pequeño","pesoG":750,"longitudCm":null,"cana":"caña negra 2.7","senuelo":"Vinilo río","cebo":null,"detalle":"Peso anotado: 600 + 900","origen":"excel"},{"id":"c118","jornadaId":"j046","quien":"Jose","pez":"Carpa","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña Miguel","senuelo":null,"cebo":"Maiz","detalle":null,"origen":"excel"},{"id":"c119","jornadaId":"j047","quien":"Dani","pez":"Chopa","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":null,"origen":"excel"},{"id":"c120","jornadaId":"j047","quien":"Dani","pez":"Jurel","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":null,"origen":"excel"},{"id":"c121","jornadaId":"j047","quien":"Jose","pez":"Jurel","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja 3.6","senuelo":null,"cebo":"Sardina","detalle":null,"origen":"excel"},{"id":"c122","jornadaId":"j048","quien":"Dani","pez":"Caballa/Xarda","cantidad":4,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c123","jornadaId":"j048","quien":"Dani","pez":"Jurel","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c124","jornadaId":"j048","quien":"Dani","pez":"Jurel","cantidad":1,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c125","jornadaId":"j048","quien":"Dani","pez":"Boga","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c126","jornadaId":"j048","quien":"Jose","pez":"Caballa/Xarda","cantidad":1,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña roja 2.4","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c127","jornadaId":"j048","quien":"Jose","pez":"Jurel","cantidad":3,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña roja 2.4","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c128","jornadaId":"j048","quien":"Jose","pez":"Caballa/Xarda","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña roja 2.4","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c129","jornadaId":"j048","quien":"Dani","pez":"Muxo","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c130","jornadaId":"j048","quien":"Jose","pez":"Muxo","cantidad":1,"tamano":"Grande","pesoG":null,"longitudCm":null,"cana":"caña roja 2.4","senuelo":null,"cebo":"Sardina","detalle":"plomo pequeño bola arriba, otro mas pequeño abajo y anzuelo. 30' después de subir la marea","origen":"excel"},{"id":"c131","jornadaId":"j049","quien":"Jose","pez":"Chopa","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña naranja 3.6","senuelo":null,"cebo":"Chipirón","detalle":null,"origen":"excel"},{"id":"c132","jornadaId":"j049","quien":"Dani","pez":"Breca","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Chipirón","detalle":null,"origen":"excel"},{"id":"c133","jornadaId":"j049","quien":"Dani","pez":"Faneca","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Chipirón","detalle":null,"origen":"excel"},{"id":"c134","jornadaId":"j049","quien":"Dani","pez":"Cabria","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Chipirón","detalle":null,"origen":"excel"},{"id":"c135","jornadaId":"j049","quien":"Dani","pez":"Pulpo","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":"Potera pequeña","cebo":null,"detalle":null,"origen":"excel"},{"id":"c136","jornadaId":"j049","quien":"Dani","pez":"Choco","cantidad":1,"tamano":"Mediano","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":"Potera pequeña","cebo":null,"detalle":null,"origen":"excel"},{"id":"c137","jornadaId":"j050","quien":"Jose","pez":"Gobio de roca","cantidad":2,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Sardina","detalle":null,"origen":"excel"},{"id":"c138","jornadaId":"j051","quien":"Jose","pez":"Gobio de roca","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Choco","detalle":null,"origen":"excel"},{"id":"c139","jornadaId":"j051","quien":"Jose","pez":"Sargo","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra 2.7","senuelo":null,"cebo":"Choco","detalle":null,"origen":"excel"},{"id":"c140","jornadaId":"j051","quien":"Dani","pez":"Pulpo","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra acantilados 3.0","senuelo":"Potera pequeña","cebo":null,"detalle":null,"origen":"excel"},{"id":"c141","jornadaId":"j051","quien":"Dani","pez":"Boga","cantidad":1,"tamano":"Pequeño","pesoG":null,"longitudCm":null,"cana":"caña negra acantilados 3.0","senuelo":null,"cebo":"Choco","detalle":null,"origen":"excel"}]};
+const VERSION='5 (7 dic 2026)';
+const K='lqhp.v1', KS='lqhp.settings', KT='lqhp.tok';
+const MOMENTOS=['Amanecer','Media mañana','Mediodía','Media tarde','Anochecer','Noche 1ª parte','Noche 2ª parte'];
+const TIEMPOS=['Despejado','Nubes y claros','Cubierto','Lluvioso','Niebla'];
+const LUNAS=['En 5 días Nueva','En 5 días Llena','Otra'];
+const ENTORNOS=['Embalse','Río','Mar','Puerto'];
+const MAR=["60' antes/después PLEAMAR","120' antes/después PLEAMAR","60' antes/después BAJAMAR","120' antes/después BAJAMAR",'En otro momento'];
+const VIENTOS=['Norte','Noreste','Este','Sureste','Sur','Suroeste','Oeste','Noroeste'];
+const FUERZAS=['Nada','Flojo','Moderado','Fuerte','Muy fuerte'];
+const TAM=['Pequeño','Mediano','Grande'];
+const QUIENES=['Dani','Jose'];
+const DIAS=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const sv=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${p}</svg>`;
+const ICO={
+ 'Despejado':sv('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>'),
+ 'Nubes y claros':sv('<circle cx="8" cy="8" r="3"/><path d="M8 2v1M2 8h1M3.8 3.8l.7.7M12.2 3.8l-.7.7"/><path d="M9 19a4 4 0 0 1 .5-8A5 5 0 0 1 19 12a3.5 3.5 0 0 1-.5 7H9z"/>'),
+ 'Cubierto':sv('<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8H7z"/>'),
+ 'Lluvioso':sv('<path d="M7 15a5 5 0 1 1 1-9.9A6 6 0 0 1 19 7a4 4 0 0 1-1 8H7z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>'),
+ 'Niebla':sv('<path d="M3 8h18M5 12h14M3 16h18M7 20h10"/>'),
+ 'En 5 días Nueva':sv('<circle cx="12" cy="12" r="8"/>'),
+ 'En 5 días Llena':`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="currentColor"/></svg>`,
+ 'Otra':sv('<path d="M15 4a8 8 0 1 0 5 13A7 7 0 0 1 15 4z" fill="currentColor" stroke="none"/>')
+};
+const IC={edit:sv('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>'),del:sv('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),dup:sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/>')};
+
+/* ---------- datos ---------- */
+let db={jornadas:[],capturas:[]}, st={}, tok=null, memOnly=false;
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){memOnly=true;return null}}
+function load(){
+  try{const d=JSON.parse(ls(K));if(d&&d.jornadas)db=d}catch(e){}
+  try{st=JSON.parse(ls(KS))||{}}catch(e){st={}}
+  try{tok=JSON.parse(ls(KT))}catch(e){}
+  if(!db.seeded&&SEED){
+    const have=new Set(db.jornadas.map(x=>x.id).concat(db.capturas.map(x=>x.id)));
+    SEED.jornadas.forEach(j=>{if(!have.has(j.id))db.jornadas.push({...j,updatedAt:1})});
+    SEED.capturas.forEach(c=>{if(!have.has(c.id))db.capturas.push({...c,updatedAt:1})});
+    db.seeded=true;save(true);
+  }
+}
+let sugCache=null;
+function save(quiet){sugCache=null;ls(K,JSON.stringify(db));if(!quiet){paintPill();autoSync()}}
+function saveSt(){ls(KS,JSON.stringify(st))}
+const J=()=>db.jornadas.filter(x=>!x.deleted), C=()=>db.capturas.filter(x=>!x.deleted);
+const jById=id=>db.jornadas.find(x=>x.id===id&&!x.deleted);
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function put(coll,rec){rec.updatedAt=Date.now();const a=db[coll],i=a.findIndex(x=>x.id===rec.id);if(i<0)a.push(rec);else a[i]=rec;save()}
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function pd(f){if(!f)return null;const[y,m,d]=f.split('-').map(Number);return new Date(y,m-1,d,12)}
+function fF(f,opt={weekday:'short',day:'numeric',month:'short',year:'numeric'}){const d=pd(f);return d?d.toLocaleDateString('es-ES',opt):'Sin fecha'}
+function fP(g){if(g==null||g==='')return '';g=+g;return g<1000?`${Math.round(g)} g`:`${(g/1000).toLocaleString('es-ES',{maximumFractionDigits:2})} kg`}
+const fL=v=>v==null||v===''?'':`${String(v).replace('.',',')} cm`;
+const num=(s,neg)=>{s=String(s??'').trim().replace(',','.');if(!s)return null;return (neg?/^-?\d+(\.\d+)?$/:/^\d+(\.\d+)?$/).test(s)?parseFloat(s):NaN};
+const dec=v=>v==null||v===''?'':String(v).replace('.',',');
+const fN=n=>Math.round(n).toLocaleString('es-ES');
+const arte=c=>c.senuelo?c.senuelo:c.cebo;
+
+/* luna calculada */
+function moon(f){const d=pd(f);if(!d)return null;const syn=29.530588853,ref=Date.UTC(2000,0,6,18,14);
+  let age=((d.getTime()-ref)/864e5)%syn;if(age<0)age+=syn;const toNew=Math.min(age,syn-age),toFull=Math.abs(age-syn/2);
+  if(toNew<=5)return{v:'En 5 días Nueva',t:toNew<.75?'Hoy es luna nueva':age<syn/2?`Luna nueva hace ${Math.round(age)} días`:`Luna nueva en ${Math.round(syn-age)} días`};
+  if(toFull<=5)return{v:'En 5 días Llena',t:toFull<.75?'Hoy es luna llena':age<syn/2?`Luna llena en ${Math.round(syn/2-age)} días`:`Luna llena hace ${Math.round(age-syn/2)} días`};
+  return{v:'Otra',t:age<syn/2?`Cuarto creciente · llena en ${Math.round(syn/2-age)} días`:`Cuarto menguante · nueva en ${Math.round(syn-age)} días`}}
+
+/* sugerencias por frecuencia */
+function sugg(src){
+  sugCache=sugCache||{};if(sugCache[src])return sugCache[src];
+  const cnt=new Map(),add=v=>{if(v)cnt.set(v,(cnt.get(v)||0)+1)};
+  if(src==='lugar')J().forEach(j=>add(j.lugar));else C().forEach(c=>add(c[src]));
+  if(src==='tamano')TAM.forEach(t=>{if(!cnt.has(t))cnt.set(t,0)});
+  return sugCache[src]=[...cnt.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es')).map(x=>x[0]);
+}
+
+/* ---------- componentes de formulario ---------- */
+const field=(name,label,inner,o={})=>`<div class="field" data-f="${name}"><div class="lbl">${label}${o.req?'<span class="req">*</span>':''}${o.opt?'<span class="opt">opcional</span>':''}</div>${inner}${o.hint?`<div class="hint" ${o.hid?`id="${o.hid}"`:''}>${o.hint}</div>`:''}<div class="err"></div></div>`;
+const chips=(name,opts,val,o={})=>`<div class="chips" data-name="${name}" ${o.opt?'data-opt="1"':''}><input type="hidden" name="${name}" value="${esc(val||'')}">${opts.map(v=>`<button type="button" class="chip" aria-pressed="${v===val}" data-v="${esc(v)}">${o.ico&&ICO[v]?ICO[v]:''}<span>${esc(v)}</span></button>`).join('')}</div>`;
+const combo=(name,src,val,ph)=>`<div class="combo" data-src="${src}"><input type="text" name="${name}" value="${esc(val||'')}" placeholder="${esc(ph||'')}" autocomplete="off" autocapitalize="sentences" enterkeyhint="next"><div class="sugg"></div></div>`;
+function fillSugg(cb){
+  const inp=$('input',cb),q=norm(inp.value),all=sugg(cb.dataset.src);
+  let list=q?all.filter(v=>norm(v).includes(q)&&norm(v)!==q):all;
+  const isNew=q&&!all.some(v=>norm(v)===q);
+  $('.sugg',cb).innerHTML=list.slice(0,12).map(v=>`<button type="button" class="chip s" data-v="${esc(v)}">${esc(v)}</button>`).join('')+(isNew?`<span class="new">Valor nuevo: quedará guardado para la próxima vez</span>`:'');
+}
+function wire(root){$$('.combo',root).forEach(fillSugg)}
+document.addEventListener('click',e=>{
+  const ch=e.target.closest('.chips .chip');
+  if(ch){const box=ch.parentElement,inp=$('input',box),on=ch.getAttribute('aria-pressed')==='true';
+    if(on&&!box.dataset.opt)return;
+    $$('.chip',box).forEach(b=>b.setAttribute('aria-pressed','false'));
+    if(!on)ch.setAttribute('aria-pressed','true');inp.value=on?'':ch.dataset.v;
+    if(box.dataset.name==='luna')box.dataset.touched='1';
+    clearErr(box);return}
+  const sg=e.target.closest('.sugg .chip');
+  if(sg){const cb=sg.closest('.combo'),inp=$('input',cb);inp.value=sg.dataset.v;fillSugg(cb);clearErr(cb);inp.dispatchEvent(new Event('change',{bubbles:true}));return}
+  const sb=e.target.closest('[data-step]');
+  if(sb){const i=$('input',sb.parentElement);i.value=Math.max(1,(parseInt(i.value)||1)+(+sb.dataset.step));return}
+  const sg2=e.target.closest('.seg button[data-tipo]');
+  if(sg2){const f=sg2.closest('form');setTipo(f,sg2.dataset.tipo);return}
+  const su=e.target.closest('.seg button[data-unit]');
+  if(su){$$('button',su.parentElement).forEach(b=>b.setAttribute('aria-pressed',b===su));su.closest('.wrow').querySelector('input[name=unit]').value=su.dataset.unit}
+});
+document.addEventListener('input',e=>{const cb=e.target.closest('.combo');if(cb)fillSugg(cb);const f=e.target.closest('.field');if(f)clearErr(f)});
+function clearErr(el){const f=el.closest('.field');if(f)$('.err',f).textContent=''}
+function setErr(form,errs){$$('.err',form).forEach(x=>x.textContent='');let first=null;
+  for(const[k,m]of Object.entries(errs)){const f=$(`[data-f="${k}"]`,form);if(f){$('.err',f).textContent=m;first=first||f}}
+  if(first)first.scrollIntoView({behavior:'smooth',block:'center'});return !first}
+function setTipo(f,t){$('[name=tipo]',f).value=t;$$('.seg button[data-tipo]',f).forEach(b=>b.setAttribute('aria-pressed',b.dataset.tipo===t));
+  $('[data-box=senuelo]',f).hidden=t!=='senuelo';$('[data-box=cebo]',f).hidden=t!=='cebo';clearErr($('[data-f=arte]',f))}
+
+function jForm(j={}){
+  const m=moon(j.fecha||today());
+  const extra=j.viento||j.fuerzaViento||j.notas;
+  return `<form class="jform" novalidate>
+  <div class="row">${field('fecha','Fecha',`<input type="date" name="fecha" max="${today()}" value="${esc(j.fecha||today())}">`,{req:1})}
+  ${field('lugar','Lugar',combo('lugar','lugar',j.lugar,'¿Dónde pescáis?'),{req:1})}</div>
+  ${field('entorno','Entorno',chips('entorno',ENTORNOS,j.entorno),{req:1})}
+  ${field('momento','Momento',chips('momento',MOMENTOS,j.momento),{req:1})}
+  ${field('tiempo','El tiempo',chips('tiempo',TIEMPOS,j.tiempo,{ico:1}),{req:1})}
+  ${field('luna','Luna',chips('luna',LUNAS,j.id?j.luna:(j.luna||m.v),{ico:1}),{req:1,hint:m?m.t+(j.id?'':' · ya marcada, cámbiala si quieres'):'',hid:'lunaHint'})}
+  <div class="row">${field('temperatura','Temperatura (°C)',`<input type="text" name="temperatura" inputmode="decimal" autocomplete="off" value="${esc(dec(j.temperatura))}" placeholder="—">`,{opt:1})}</div>
+  ${field('momentoMar','Momento del mar',chips('momentoMar',MAR,j.momentoMar,{opt:1}),{opt:1})}
+  <details ${extra?'open':''}><summary>Viento y notas</summary>
+  ${field('viento','Dirección del viento',chips('viento',VIENTOS,j.viento,{opt:1}),{opt:1})}
+  ${field('fuerzaViento','Fuerza del viento',chips('fuerzaViento',FUERZAS,j.fuerzaViento,{opt:1}),{opt:1})}
+  ${field('notas','Notas de la jornada',`<textarea name="notas">${esc(j.notas||'')}</textarea>`,{opt:1})}
+  </details></form>`}
+function readJ(form,base={}){
+  const d=Object.fromEntries(new FormData(form));const e={};
+  ['fecha','lugar','entorno','momento','tiempo','luna'].forEach(k=>{if(!String(d[k]||'').trim())e[k]='Obligatorio'});
+  if(d.fecha&&d.fecha>today())e.fecha='La fecha no puede ser futura';
+  if(!setErr(form,e))return null;
+  const t=num(d.temperatura,1);if(t!=null&&(isNaN(t)||t<-30||t>50))e.temperatura='Temperatura no válida';if(!setErr(form,e))return null;
+  return{...base,id:base.id||uid('j'),fecha:d.fecha,lugar:d.lugar.trim(),entorno:d.entorno,momento:d.momento,tiempo:d.tiempo,luna:d.luna,
+    temperatura:t,momentoMar:d.momentoMar||null,viento:d.viento||null,fuerzaViento:d.fuerzaViento||null,notas:d.notas.trim()||null}}
+function hookJ(form){
+  const di=$('[name=fecha]',form),lb=$('[data-name=luna]',form),ed=!!form.dataset.edit;
+  di.addEventListener('change',()=>{if(di.value>today())$('[data-f=fecha] .err',form).textContent='La fecha no puede ser futura';const m=moon(di.value);if(!m)return;$('#lunaHint',form).textContent=m.t;
+    if(!lb.dataset.touched&&!ed){$$('.chip',lb).forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===m.v));$('input',lb).value=m.v}});
+  wire(form)}
+
+function cForm(c={},jid){
+  const tipo=c.cebo&&!c.senuelo?'cebo':(c.senuelo?'senuelo':(c.tipo||'senuelo'));
+  const kg=c.pesoG>=1000;
+  return `<form class="cform" novalidate><input type="hidden" name="tipo" value="${tipo}">
+  ${field('quien','Quién',chips('quien',QUIENES,c.quien),{req:1})}
+  ${field('pez','Pez',combo('pez','pez',c.pez,'Especie'),{req:1})}
+  <div class="row">${field('cantidad','Cantidad',`<div class="stepper"><button type="button" data-step="-1" aria-label="Menos">−</button><input type="number" name="cantidad" inputmode="numeric" min="1" value="${esc(c.cantidad||1)}"><button type="button" data-step="1" aria-label="Más">+</button></div>`,{req:1})}
+  ${field('peso','Peso por pieza',`<div class="wrow"><input type="text" name="peso" inputmode="decimal" autocomplete="off" value="${c.pesoG!=null?dec(kg?c.pesoG/1000:c.pesoG):''}" placeholder="p. ej. 5,5"><input type="hidden" name="unit" value="${kg?'kg':'g'}"><div class="seg" style="margin:0"><button type="button" data-unit="g" aria-pressed="${!kg}">g</button><button type="button" data-unit="kg" aria-pressed="${kg}">kg</button></div></div>`,{opt:1})}
+  ${field('longitud','Longitud (cm)',`<input type="text" name="longitud" inputmode="decimal" autocomplete="off" value="${esc(dec(c.longitudCm))}" placeholder="p. ej. 42,5">`,{opt:1})}</div>
+  ${field('tamano','Tamaño',combo('tamano','tamano',c.tamano,'Pequeño, mediano…'),{req:1})}
+  ${field('cana','Caña',combo('cana','cana',c.cana,'¿Qué caña?'),{req:1})}
+  ${field('arte','Señuelo o cebo',`<div class="seg" role="group"><button type="button" data-tipo="senuelo" aria-pressed="${tipo==='senuelo'}">Señuelo</button><button type="button" data-tipo="cebo" aria-pressed="${tipo==='cebo'}">Cebo</button></div>
+    <div data-box="senuelo" ${tipo!=='senuelo'?'hidden':''}>${combo('senuelo','senuelo',c.senuelo,'Rappala, cucharilla…')}</div>
+    <div data-box="cebo" ${tipo!=='cebo'?'hidden':''}>${combo('cebo','cebo',c.cebo,'Sardina, maíz…')}</div>`,{req:1,hint:'Uno de los dos, nunca ambos.'})}
+  <details ${c.detalle?'open':''}><summary>Detalle del montaje / observaciones</summary>${field('detalle','',`<textarea name="detalle" placeholder="Plomo, boya, gameta, anzuelo…">${esc(c.detalle||'')}</textarea>`)}</details>
+  </form>`}
+function readC(form,base={}){
+  const d=Object.fromEntries(new FormData(form)),e={};
+  ['quien','pez','tamano','cana'].forEach(k=>{if(!d[k].trim())e[k]='Obligatorio'});if(d.quien&&!QUIENES.includes(d.quien))e.quien='Elige Dani o Jose';
+  const n=parseInt(d.cantidad);if(!(n>=1))e.cantidad='Mínimo 1';
+  const a=(d.tipo==='cebo'?d.cebo:d.senuelo).trim();if(!a)e.arte=d.tipo==='cebo'?'Escribe el cebo':'Escribe el señuelo';
+  let p=num(d.peso);if(p!=null&&(isNaN(p)||p<=0))e.peso='Escribe un número, p. ej. 5,5';
+  let L=num(d.longitud);if(L!=null&&(isNaN(L)||L<=0||L>400))e.longitud='Longitud no válida';
+  if(!setErr(form,e))return null;
+  if(p!=null&&d.unit==='kg')p*=1000;
+  return{...base,id:base.id||uid('c'),quien:d.quien.trim(),pez:d.pez.trim(),cantidad:n,tamano:d.tamano.trim(),pesoG:p==null?null:Math.round(p),longitudCm:L,
+    cana:d.cana.trim(),senuelo:d.tipo==='senuelo'?a:null,cebo:d.tipo==='cebo'?a:null,detalle:d.detalle.trim()||null}}
+
+/* ---------- hoja modal, toast ---------- */
+const bg=$('#sheetbg'),sh=$('#sheet');
+function openSheet(title,html){sh.innerHTML=`<div class="hd"><h3 style="margin:0">${title}</h3><button class="ib" type="button" data-close aria-label="Cerrar">✕</button></div>${html}`;bg.classList.add('on');document.body.style.overflow='hidden';return sh}
+function closeSheet(){bg.classList.remove('on');document.body.style.overflow=''}
+bg.addEventListener('click',e=>{if(e.target===bg||e.target.closest('[data-close]'))closeSheet()});
+function ask(msg,ok='Borrar'){return new Promise(res=>{const s=openSheet('¿Seguro?',`<p>${msg}</p><div class="btns"><button class="btn danger" data-y type="button">${ok}</button><button class="btn ghost" data-close type="button">Cancelar</button></div>`);
+  $('[data-y]',s).onclick=()=>{closeSheet();res(true)};})}
+let tT;function toast(msg,undo){const t=$('#toast');$('span',t).textContent=msg;const b=$('button',t);b.style.display=undo?'':'none';b.onclick=()=>{undo();t.classList.remove('on')};t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),undo?6000:2500)}
+function delJ(id){const j=jById(id);if(!j)return;const cs=C().filter(c=>c.jornadaId===id);
+  j.deleted=true;put('jornadas',j);cs.forEach(c=>{c.deleted=true;c.updatedAt=Date.now()});save();if(st.active===id){st.active=null;saveSt()}
+  render();toast('Jornada borrada',()=>{j.deleted=false;put('jornadas',j);cs.forEach(c=>{c.deleted=false;c.updatedAt=Date.now()});save();render()})}
+function delC(c){c.deleted=true;put('capturas',c);render();toast('Captura borrada',()=>{c.deleted=false;put('capturas',c);render()})}
+function editC(c){const s=openSheet('Editar captura',cForm(c)+`<div class="btns"><button class="btn pri" data-s type="button">Guardar cambios</button><button class="btn danger" data-d type="button">Borrar</button></div>`);
+  wire(s);$('[data-s]',s).onclick=()=>{const r=readC($('form',s),c);if(!r)return;put('capturas',r);closeSheet();render();toast('Captura actualizada')};
+  $('[data-d]',s).onclick=()=>{closeSheet();delC(c)}}
+function editJ(j){const s=openSheet('Editar jornada',jForm(j)+`<div class="btns"><button class="btn pri" data-s type="button">Guardar cambios</button><button class="btn danger" data-d type="button">Borrar jornada</button></div>`);
+  const f=$('form',s);f.dataset.edit=1;hookJ(f);
+  $('[data-s]',s).onclick=()=>{const r=readJ(f,j);if(!r)return;put('jornadas',r);closeSheet();render();toast('Jornada actualizada')};
+  $('[data-d]',s).onclick=async()=>{closeSheet();const n=C().filter(c=>c.jornadaId===j.id).length;if(await ask(`Se borrará la jornada y sus ${n} capturas.`))delJ(j.id)}}
+
+/* ---------- vista Pescar ---------- */
+const jTags=j=>[j.entorno,j.momento,j.tiempo&&`${ICO[j.tiempo]||''}${esc(j.tiempo)}`,j.luna&&`${ICO[j.luna]||''}${esc(j.luna==='Otra'?'Luna: otra':j.luna)}`,j.temperatura!=null&&`${j.temperatura} °C`,j.momentoMar,j.viento&&'Viento '+j.viento,j.fuerzaViento&&'Viento: '+j.fuerzaViento].filter(Boolean).map(t=>`<span class="tag">${t.includes('<svg')?t:esc(t)}</span>`).join('');
+const capLine=c=>`<b>${esc(c.pez)}</b> · ${esc(c.quien)}<div>${[c.tamano,fP(c.pesoG),fL(c.longitudCm),c.cana,c.senuelo?'Señuelo: '+c.senuelo:'Cebo: '+c.cebo].filter(Boolean).map(esc).join(' · ')}</div>`;
+function capList(cs,opts={}){if(!cs.length)return `<p class="empty">Aún no hay capturas en esta jornada.</p>`;
+  return `<ul class="caps">${cs.map(c=>`<li data-c="${esc(c.id)}"><span class="n">${c.cantidad}</span><div class="t">${capLine(c)}</div>${opts.dup?`<button class="ib" data-a="dup" title="Otra igual" aria-label="Repetir captura">+1</button>`:''}<button class="ib" data-a="edit" aria-label="Editar">${IC.edit}</button></li>`).join('')}</ul>`}
+function bindCaps(root){$$('.caps li',root).forEach(li=>{const c=db.capturas.find(x=>x.id===li.dataset.c);
+  $$('[data-a]',li).forEach(b=>b.onclick=e=>{e.stopPropagation();if(b.dataset.a==='edit')editC(c);else{const n={...c,id:uid('c'),origen:null,createdAt:Date.now()};put('capturas',n);render();toast(`Otra ${c.pez} añadida`)}})})}
+function renderPescar(){
+  const v=$('#v-pescar'),a=st.active&&jById(st.active);
+  if(!a){const rec=J().sort((x,y)=>(y.fecha||'').localeCompare(x.fecha||'')||(y.updatedAt-x.updatedAt)).slice(0,4);
+    const pre=st.preJ||{};
+    v.innerHTML=`<h2>${pre.fecha?'Otro momento de la jornada':'Nueva jornada'}</h2><div class="card">${jForm(pre)}<button class="btn pri wide" id="startJ" type="button">Empezar a apuntar capturas</button></div>
+    ${rec.length?`<h3 style="margin-top:20px">O sigue en una jornada reciente</h3>${rec.map(j=>`<button class="jo" type="button" data-cont="${esc(j.id)}"><div class="d"><b>${pd(j.fecha)?.getDate()??'?'}</b><span>${fF(j.fecha,{month:'short'})}</span></div><div class="b"><div class="p">${esc(j.lugar||'Sin lugar')}</div><div class="m">${esc([j.momento,j.entorno].filter(Boolean).join(' · '))}</div></div></button>`).join('')}`:''}`;
+    const f=$('form',v);hookJ(f);
+    $('#startJ').onclick=()=>{keepAlive();const r=readJ(f);if(!r)return;
+      const same=J().find(x=>x.fecha===r.fecha&&norm(x.lugar)===norm(r.lugar)&&x.momento===r.momento);
+      if(same){st.active=same.id;toast('Esa jornada ya existía: sigues en ella')}else{put('jornadas',r);st.active=r.id}
+      st.preJ=null;saveSt();render();scrollTo(0,0)};
+    $$('[data-cont]',v).forEach(b=>b.onclick=()=>{st.active=b.dataset.cont;saveSt();render();scrollTo(0,0)});
+    return}
+  const cs=C().filter(c=>c.jornadaId===a.id).sort((x,y)=>(y.createdAt||y.updatedAt)-(x.createdAt||x.updatedAt));
+  const tot=cs.reduce((s,c)=>s+c.cantidad,0);
+  const draft={};
+  v.innerHTML=`<div class="card active"><div class="date">${fF(a.fecha,{weekday:'long',day:'numeric',month:'long'})}</div><div class="place">${esc(a.lugar||'Sin lugar')}</div><div class="tags">${jTags(a)}</div>
+   <div class="btns"><button class="btn" id="eJ" type="button">${IC.edit} Editar</button><button class="btn" id="oM" type="button">Otro momento</button><button class="btn" id="fin" type="button">Terminar</button></div></div>
+   <div class="grid2"><div class="card"><h3>Nueva captura</h3>${cForm(draft)}<button class="btn pri wide" id="saveC" type="button">Guardar captura</button></div>
+   <div class="card"><h3>Capturas de hoy <span class="muted small">· ${tot} piezas</span></h3>${capList(cs,{dup:1})}</div></div>`;
+  const f=$('.cform',v);wire(f);
+  $('#saveC').onclick=()=>{keepAlive();const r=readC(f);if(!r)return;r.jornadaId=a.id;r.createdAt=Date.now();put('capturas',r);
+    pendingRender=false;render();$('#v-pescar .cform').scrollIntoView({block:'start'});scrollBy(0,-80);toast(`${r.cantidad} × ${r.pez} guardado`)};
+  $('#eJ').onclick=()=>editJ(a);
+  $('#oM').onclick=()=>{st.preJ={fecha:a.fecha,lugar:a.lugar,entorno:a.entorno,tiempo:a.tiempo,luna:a.luna,temperatura:a.temperatura,viento:a.viento,fuerzaViento:a.fuerzaViento};st.active=null;saveSt();render();scrollTo(0,0)};
+  $('#fin').onclick=()=>{st.active=null;saveSt();render();toast(`Jornada terminada: ${tot} piezas`)};
+  bindCaps(v)}
+
+/* ---------- vista Jornadas ---------- */
+let jq='',jEnt='',jInc=false,jOpen=null,jLim=40;
+const reqMiss=j=>['fecha','lugar','momento','tiempo','luna','entorno'].filter(k=>!j[k]);
+function hayJ(j,cs){return norm([j.fecha,fF(j.fecha),j.lugar,j.momento,j.tiempo,j.luna,j.entorno,j.momentoMar,j.viento,j.fuerzaViento,j.notas,...cs.flatMap(c=>[c.quien,c.pez,c.tamano,c.cana,c.senuelo,c.cebo,c.detalle])].join(' '))}
+function renderJornadas(){
+  const v=$('#v-jornadas');
+  if(!$('#jq',v)){v.innerHTML=`<h2>Jornadas</h2><input type="search" id="jq" placeholder="Buscar: pez, lugar, cebo, persona, fecha…"><div class="chips" id="jf" style="margin:10px 0 4px"></div><div id="jl"></div>`;
+    $('#jq',v).addEventListener('input',e=>{jq=e.target.value;jLim=40;paintJ()});}
+  paintJ()}
+function paintJ(){
+  const v=$('#v-jornadas'),byJ=new Map();C().forEach(c=>{(byJ.get(c.jornadaId)||byJ.set(c.jornadaId,[]).get(c.jornadaId)).push(c)});
+  const inc=J().filter(j=>reqMiss(j).length).length;
+  $('#jf',v).innerHTML=['',...ENTORNOS].map(e=>`<button type="button" class="chip s" aria-pressed="${jEnt===e&&!jInc}" data-e="${e}">${e||'Todas'}</button>`).join('')+(inc?`<button type="button" class="chip s" aria-pressed="${jInc}" data-inc>Les faltan datos (${inc})</button>`:'');
+  $$('#jf [data-e]',v).forEach(b=>b.onclick=()=>{jEnt=b.dataset.e;jInc=false;paintJ()});const ib=$('#jf [data-inc]',v);if(ib)ib.onclick=()=>{jInc=!jInc;paintJ()};
+  const terms=norm(jq).split(/\s+/).filter(Boolean);
+  let list=J().filter(j=>(!jEnt||j.entorno===jEnt)&&(!jInc||reqMiss(j).length));
+  if(terms.length)list=list.filter(j=>{const h=hayJ(j,byJ.get(j.id)||[]);return terms.every(t=>h.includes(t))});
+  list.sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')||MOMENTOS.indexOf(b.momento)-MOMENTOS.indexOf(a.momento));
+  let html='',cur='';const tot=new Map();list.forEach(j=>{const m=(j.fecha||'').slice(0,7);tot.set(m,(tot.get(m)||0)+(byJ.get(j.id)||[]).reduce((s,c)=>s+c.cantidad,0))});
+  list.slice(0,jLim).forEach(j=>{const m=(j.fecha||'').slice(0,7);
+    if(m!==cur){cur=m;html+=`<div class="month"><span>${m?fF(m+'-01',{month:'long',year:'numeric'}):'Sin fecha'}</span><span>${fN(tot.get(m))} piezas</span></div>`}
+    const cs=byJ.get(j.id)||[],n=cs.reduce((s,c)=>s+c.cantidad,0),sp=new Map();cs.forEach(c=>sp.set(c.pez,(sp.get(c.pez)||0)+c.cantidad));
+    const miss=reqMiss(j);
+    html+=`<button class="jo" type="button" data-j="${esc(j.id)}" aria-expanded="${jOpen===j.id}"><div class="d"><b>${pd(j.fecha)?.getDate()??'?'}</b><span>${fF(j.fecha,{weekday:'short'})}</span></div><div class="b"><div class="p">${esc(j.lugar||'Sin lugar')}</div><div class="m">${esc([j.entorno,j.momento,j.tiempo].filter(Boolean).join(' · '))}</div><div class="sp">${[...sp].map(([p,k])=>`<span>${esc(p)} ×${k}</span>`).join('')}</div>${miss.length?`<div class="warn">Falta: ${miss.join(', ')}</div>`:''}</div><div class="tot">${n}<small>piezas</small></div></button>`;
+    if(jOpen===j.id)html+=`<div class="jdet"><div class="tags" style="margin-bottom:10px">${jTags(j)}</div>${j.notas?`<p class="small muted">${esc(j.notas)}</p>`:''}${capList(cs.slice().sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)))}
+      <div class="btns" style="margin-top:12px"><button class="btn sea" data-go="${esc(j.id)}" type="button">Añadir capturas</button><button class="btn ghost" data-ej="${esc(j.id)}" type="button">${IC.edit} Editar jornada</button></div></div>`});
+  if(!list.length)html=`<p class="empty">${terms.length?'Nada coincide con esa búsqueda.':'Todavía no hay jornadas.'}</p>`;
+  if(list.length>jLim)html+=`<button class="btn ghost wide" id="jmore" type="button">Ver ${Math.min(40,list.length-jLim)} más (quedan ${list.length-jLim})</button>`;
+  const jl=$('#jl',v);jl.innerHTML=html;
+  $$('[data-j]',jl).forEach(b=>b.onclick=()=>{jOpen=jOpen===b.dataset.j?null:b.dataset.j;paintJ()});
+  $$('[data-go]',jl).forEach(b=>b.onclick=()=>{st.active=b.dataset.go;saveSt();location.hash='pescar'});
+  $$('[data-ej]',jl).forEach(b=>b.onclick=()=>editJ(jById(b.dataset.ej)));
+  const jm=$('#jmore',jl);if(jm)jm.onclick=()=>{jLim+=40;paintJ()};
+  bindCaps(jl)}
+
+/* ---------- vista Análisis ---------- */
+const MISS='(sin dato)';
+const DIM={
+ pez:{l:'Pez',g:r=>r.c.pez},lugar:{l:'Lugar',g:r=>r.j.lugar},quien:{l:'Quién',g:r=>r.c.quien},
+ entorno:{l:'Entorno',g:r=>r.j.entorno,o:ENTORNOS},momento:{l:'Momento',g:r=>r.j.momento,o:MOMENTOS},
+ tiempo:{l:'El tiempo',g:r=>r.j.tiempo,o:TIEMPOS},luna:{l:'Luna',g:r=>r.j.luna,o:LUNAS},
+ arte:{l:'Señuelo o cebo',g:r=>arte(r.c)},senuelo:{l:'Señuelo',g:r=>r.c.senuelo,m:'(con cebo)'},cebo:{l:'Cebo',g:r=>r.c.cebo,m:'(con señuelo)'},
+ tipo:{l:'Señuelo vs cebo',g:r=>r.c.senuelo?'Señuelo':'Cebo'},cana:{l:'Caña',g:r=>r.c.cana},tamano:{l:'Tamaño',g:r=>r.c.tamano,o:TAM},
+ mes:{l:'Mes',g:r=>r.j.fecha?.slice(0,7),f:v=>fF(v+'-01',{month:'short',year:'numeric'}),chrono:1},
+ anio:{l:'Año',g:r=>r.j.fecha?.slice(0,4),chrono:1},dia:{l:'Día de la semana',g:r=>r.j.fecha&&DIAS[pd(r.j.fecha).getDay()],o:[...DIAS.slice(1),DIAS[0]]},
+ mar:{l:'Momento del mar',g:r=>r.j.momentoMar,o:MAR},viento:{l:'Viento',g:r=>r.j.viento,o:VIENTOS},fuerza:{l:'Fuerza viento',g:r=>r.j.fuerzaViento,o:FUERZAS},
+ talla:{l:'Longitud',g:r=>r.c.longitudCm==null?null:String(Math.floor(r.c.longitudCm/10)*10).padStart(3,'0'),f:v=>`${+v}–${+v+9} cm`,chrono:1,m:'(sin medir)'},
+ fecha:{l:'Día',g:r=>r.j.fecha,f:v=>fF(v),chrono:1}
+};
+const MEAS={piezas:'Piezas',capturas:'Registros',jornadas:'Jornadas',peso:'Peso'};
+const an={q:'',from:'',to:'',f:[],dim:'pez',dim2:'',m:'piezas',all:false,det:false,detLim:100};
+const dv=(d,r)=>{const v=DIM[d].g(r);return v==null||v===''?(DIM[d].m||MISS):String(v)};
+const lab=(d,v)=>DIM[d].f&&!v.startsWith('(')?DIM[d].f(v):v;
+function rowsAll(){const jm=new Map(J().map(j=>[j.id,j]));return C().map(c=>({c,j:jm.get(c.jornadaId)})).filter(r=>r.j)}
+function hay(r){return r.h||(r.h=norm([r.j.fecha,fF(r.j.fecha),r.j.lugar,r.j.momento,r.j.tiempo,r.j.luna,r.j.entorno,r.j.momentoMar,r.j.viento,r.j.fuerzaViento,r.j.notas,r.c.quien,r.c.pez,r.c.tamano,fL(r.c.longitudCm),r.c.cana,r.c.senuelo,r.c.cebo,r.c.detalle].join(' ')))}
+function filtered(){const t=norm(an.q).split(/\s+/).filter(Boolean);
+  return rowsAll().filter(r=>(!an.from||r.j.fecha>=an.from)&&(!an.to||r.j.fecha<=an.to)&&an.f.every(f=>dv(f.d,r)===f.v)&&t.every(x=>hay(r).includes(x)))}
+function agg(rs){const a={piezas:0,capturas:rs.length,js:new Set(),peso:0,pn:0};rs.forEach(r=>{a.piezas+=r.c.cantidad;a.js.add(r.j.id);if(r.c.pesoG!=null){a.peso+=r.c.pesoG*r.c.cantidad;a.pn+=r.c.cantidad}});a.jornadas=a.js.size;return a}
+const mv=a=>an.m==='peso'?a.peso:a[an.m];
+const fM=v=>an.m==='peso'?fP(v)||'0 g':fN(v);
+function groups(rs,d){const m=new Map();rs.forEach(r=>{const k=dv(d,r);(m.get(k)||m.set(k,[]).get(k)).push(r)});
+  let g=[...m].map(([k,r])=>({k,r,a:agg(r)}));g.forEach(x=>x.v=mv(x.a));
+  const D=DIM[d];if(D.o)g.sort((a,b)=>((D.o.indexOf(a.k)+1)||99)-((D.o.indexOf(b.k)+1)||99));else if(D.chrono)g.sort((a,b)=>a.k.localeCompare(b.k));else g.sort((a,b)=>b.v-a.v||a.k.localeCompare(b.k,'es'));
+  return g}
+const NEXT=['pez','lugar','quien','momento','arte','cana','tamano','mes','tiempo','luna','entorno','fecha'];
+function drill(d,v){an.f.push({d,v});const used=new Set(an.f.map(f=>f.d));if(used.has(an.dim))an.dim=NEXT.find(x=>!used.has(x))||'fecha';if(an.dim2&&used.has(an.dim2))an.dim2='';an.all=false;an.detLim=100;paintA()}
+function renderAnalisis(){
+  const v=$('#v-analisis');
+  if(!$('#aq',v)){v.innerHTML=`<h2>Análisis</h2>
+   <div class="card"><input type="search" id="aq" placeholder="Buscar en todo: «carpa maiz», «Portosín», «Dani»…">
+   <div class="row" style="margin-top:10px"><label class="small muted">Desde<input type="date" id="af"></label><label class="small muted">Hasta<input type="date" id="at"></label></div>
+   <div class="scrollx" id="ap" style="margin-top:10px"></div></div>
+   <div class="crumbs" id="acr"></div><div class="kpis" id="ak"></div>
+   <div class="grid2"><div class="card"><h3>Agrupar por</h3><div class="scrollx" id="ad"></div><div class="seg" id="am" style="margin-top:8px"></div><div id="ab"></div></div>
+   <div class="card"><h3>Cruzar con</h3><select id="a2"></select><div id="ax" class="scroll" style="margin-top:10px"></div></div></div>
+   <div class="card" id="adt"></div>`;
+   $('#aq',v).addEventListener('input',e=>{an.q=e.target.value;paintA()});
+   $('#af',v).addEventListener('change',e=>{an.from=e.target.value;paintA()});$('#at',v).addEventListener('change',e=>{an.to=e.target.value;paintA()});
+   $('#a2',v).addEventListener('change',e=>{an.dim2=e.target.value;paintA()})}
+  paintA()}
+function paintA(){
+  const v=$('#v-analisis'),rs=filtered(),A=agg(rs),y=String(new Date().getFullYear());
+  const per=[['Todo','',''],['Este año',y+'-01-01',''],['Últimos 30 días',(()=>{const d=new Date();d.setDate(d.getDate()-30);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`})(),''],['Últimos 12 meses',`${+y-1}${today().slice(4)}`,'']];
+  $('#ap',v).innerHTML=per.map(([l,f,t])=>`<button type="button" class="chip s" aria-pressed="${an.from===f&&an.to===t}" data-f="${f}" data-t="${t}">${l}</button>`).join('');
+  $$('#ap .chip',v).forEach(b=>b.onclick=()=>{an.from=b.dataset.f;an.to=b.dataset.t;$('#af',v).value=an.from;$('#at',v).value=an.to;paintA()});
+  $('#acr',v).innerHTML=`<button class="c root" type="button" data-i="-1">Todas las capturas</button>`+an.f.map((f,i)=>`<span class="muted">›</span><button class="c" type="button" data-i="${i}" title="Quitar este filtro y los siguientes">${esc(DIM[f.d].l)}: ${esc(lab(f.d,f.v))} ✕</button>`).join('');
+  $$('#acr .c',v).forEach(b=>b.onclick=()=>{const i=+b.dataset.i;an.f=i<0?[]:an.f.slice(0,i);paintA()});
+  const best=rs.filter(r=>r.c.pesoG!=null).sort((a,b)=>b.c.pesoG-a.c.pesoG)[0];
+  const bj=groups(rs,'fecha').length?(()=>{const m=new Map();rs.forEach(r=>{const o=m.get(r.j.id)||{j:r.j,n:0};o.n+=r.c.cantidad;m.set(r.j.id,o)});return[...m.values()].sort((a,b)=>b.n-a.n)[0]})():null;
+  const sp=new Set(rs.map(r=>r.c.pez)).size,longest=rs.filter(r=>r.c.longitudCm!=null).sort((a,b)=>b.c.longitudCm-a.c.longitudCm)[0];
+  $('#ak',v).innerHTML=`<div class="kpi"><b>${fN(A.piezas)}</b><span>piezas en ${fN(A.capturas)} registros</span></div>
+   <div class="kpi"><b>${fN(A.jornadas)}</b><span>jornadas</span><small>${A.jornadas?(A.piezas/A.jornadas).toLocaleString('es-ES',{maximumFractionDigits:1}):0} piezas por jornada</small></div>
+   <div class="kpi"><b>${sp}</b><span>especies</span></div>
+   <div class="kpi"><b>${fP(A.peso)||'—'}</b><span>peso total anotado</span><small>${fN(A.pn)} de ${fN(A.piezas)} piezas con peso</small></div>
+   <div class="kpi"><b>${best?fP(best.c.pesoG):'—'}</b><span>mayor pieza</span><small>${best?esc(`${best.c.pez} · ${best.c.quien} · ${fF(best.j.fecha,{day:'numeric',month:'short',year:'2-digit'})}`):''}</small></div>
+   <div class="kpi"><b>${longest?fL(longest.c.longitudCm):'—'}</b><span>pieza más larga</span><small>${longest?esc(`${longest.c.pez} · ${longest.c.quien} · ${fF(longest.j.fecha,{day:'numeric',month:'short',year:'2-digit'})}`):'Aún sin medidas'}</small></div>
+   <div class="kpi"><b>${bj?bj.n:'—'}</b><span>mejor jornada</span><small>${bj?esc(`${fF(bj.j.fecha,{day:'numeric',month:'short',year:'2-digit'})} · ${bj.j.lugar||'sin lugar'}`):''}</small></div>`;
+  const used=new Set(an.f.map(f=>f.d));
+  $('#ad',v).innerHTML=Object.entries(DIM).filter(([k])=>!used.has(k)).map(([k,d])=>`<button type="button" class="chip s" aria-pressed="${an.dim===k}" data-d="${k}">${d.l}</button>`).join('');
+  $$('#ad .chip',v).forEach(b=>b.onclick=()=>{an.dim=b.dataset.d;an.all=false;paintA()});
+  $('#am',v).innerHTML=Object.entries(MEAS).map(([k,l])=>`<button type="button" aria-pressed="${an.m===k}" data-m="${k}">${l}</button>`).join('');
+  $$('#am button',v).forEach(b=>b.onclick=()=>{an.m=b.dataset.m;paintA()});
+  const g=groups(rs,an.dim),mx=Math.max(1,...g.map(x=>x.v)),tot=g.reduce((s,x)=>s+x.v,0)||1,show=an.all?g:g.slice(0,14);
+  $('#ab',v).innerHTML=g.length?`<div class="bars">${show.map(x=>`<button class="bar" type="button" data-k="${esc(x.k)}" title="Ver dentro de ${esc(lab(an.dim,x.k))}"><span class="l">${esc(lab(an.dim,x.k))}</span><span class="tr"><i style="width:${(x.v/mx*100).toFixed(1)}%"></i></span><span class="v">${fM(x.v)}<small>${Math.round(x.v/tot*100)}%</small></span></button>`).join('')}</div>
+   ${g.length>14&&!an.all?`<button class="btn ghost wide" id="aall" type="button" style="margin-top:8px">Ver los ${g.length}</button>`:''}<p class="hint">Toca una barra para entrar en ese grupo y seguir desglosando.</p>`:`<p class="empty">Sin capturas con estos filtros.</p>`;
+  $$('#ab .bar',v).forEach(b=>b.onclick=()=>drill(an.dim,b.dataset.k));const aa=$('#aall',v);if(aa)aa.onclick=()=>{an.all=true;paintA()};
+  $('#a2',v).innerHTML=`<option value="">— Elige otro dato para cruzar con «${DIM[an.dim].l}» —</option>`+Object.entries(DIM).filter(([k])=>k!==an.dim&&!used.has(k)).map(([k,d])=>`<option value="${k}" ${an.dim2===k?'selected':''}>${d.l}</option>`).join('');
+  if(an.dim2&&g.length){const cols=groups(rs,an.dim2).slice(0,DIM[an.dim2].o||DIM[an.dim2].chrono?24:8),rws=g.slice(0,12);
+    const cell=new Map();rs.forEach(r=>{const k=dv(an.dim,r)+'\u0001'+dv(an.dim2,r);(cell.get(k)||cell.set(k,[]).get(k)).push(r)});
+    let cm=1;const val=k=>{const c=cell.get(k);return c?mv(agg(c)):0};rws.forEach(a=>cols.forEach(b=>cm=Math.max(cm,val(a.k+'\u0001'+b.k))));
+    $('#ax',v).innerHTML=`<table class="mx"><thead><tr><th></th>${cols.map(c=>`<th>${esc(lab(an.dim2,c.k))}</th>`).join('')}</tr></thead><tbody>${rws.map(a=>`<tr><td>${esc(lab(an.dim,a.k))}</td>${cols.map(b=>{const x=val(a.k+'\u0001'+b.k);return `<td class="cell" ${x?`data-a="${esc(a.k)}" data-b="${esc(b.k)}"`:''} style="background:color-mix(in srgb,var(--sea2) ${x?Math.round(12+x/cm*70):0}%,transparent);${x/cm>.55?'color:#fff':''}">${x?fM(x):''}</td>`}).join('')}</tr>`).join('')}</tbody></table><p class="hint">Toca una celda para ver qué hay detrás.</p>`;
+    $$('#ax td[data-a]',v).forEach(td=>td.onclick=()=>{an.f.push({d:an.dim,v:td.dataset.a});drill(an.dim2,td.dataset.b)})}
+  else $('#ax',v).innerHTML=`<p class="hint">Por ejemplo: Pez × Momento, Lugar × Cebo o Quién × Mes.</p>`;
+  const srt=rs.slice().sort((a,b)=>(b.j.fecha||'').localeCompare(a.j.fecha||''));
+  $('#adt',v).innerHTML=`<h3>Detalle <span class="muted small">· ${fN(rs.length)} registros</span></h3>${an.det?`<div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Lugar</th><th>Momento</th><th>Quién</th><th>Pez</th><th>Cant.</th><th>Tamaño</th><th>Peso</th><th>Long.</th><th>Caña</th><th>Señuelo / cebo</th></tr></thead><tbody>${srt.slice(0,an.detLim).map(r=>`<tr data-c="${esc(r.c.id)}"><td>${fF(r.j.fecha,{day:'numeric',month:'short',year:'2-digit'})}</td><td>${esc(r.j.lugar||'')}</td><td>${esc(r.j.momento||'')}</td><td>${esc(r.c.quien)}</td><td>${esc(r.c.pez)}</td><td class="num">${r.c.cantidad}</td><td>${esc(r.c.tamano||'')}</td><td class="num">${fP(r.c.pesoG)}</td><td class="num">${fL(r.c.longitudCm)}</td><td>${esc(r.c.cana||'')}</td><td>${esc(r.c.senuelo?r.c.senuelo:'Cebo: '+r.c.cebo)}</td></tr>`).join('')}</tbody></table></div>${rs.length>an.detLim?`<button class="btn ghost wide" id="dmore" type="button">Mostrar más</button>`:''}<p class="hint">Toca una fila para editarla.</p>`:`<button class="btn sea" id="dshow" type="button">Ver las capturas que forman estos datos</button>`}`;
+  const ds=$('#dshow',v);if(ds)ds.onclick=()=>{an.det=true;paintA()};const dm=$('#dmore',v);if(dm)dm.onclick=()=>{an.detLim+=200;paintA()};
+  $$('#adt tbody tr',v).forEach(tr=>tr.onclick=()=>editC(db.capturas.find(c=>c.id===tr.dataset.c)))}
+
+/* ---------- Google Drive ---------- */
+const SCOPE='https://www.googleapis.com/auth/drive.file',FILE='lo-que-hemos-pescado.json',CSVF='Lo que hemos pescado.csv',FOLDER='Datos app Lo que hemos pescado',FMIME='application/vnd.google-apps.folder',DAPI='https://www.googleapis.com/drive/v3/files';
+let syncing=false,lastErr='';
+const tokOk=()=>tok&&tok.exp>Date.now()+60000;
+const pending=()=>{const t=st.lastSync||0;return db.jornadas.filter(x=>x.updatedAt>t).length+db.capturas.filter(x=>x.updatedAt>t).length};
+function loadGis(){return new Promise((res,rej)=>{if(window.google?.accounts?.oauth2)return res();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>res();s.onerror=()=>rej(new Error('No se pudo cargar el acceso de Google'));document.head.appendChild(s)})}
+async function getToken(force){if(!force&&tokOk())return tok.t;if(!st.clientId)throw new Error('Falta el ID de cliente de Google (mira los pasos abajo)');await loadGis();
+  return new Promise((res,rej)=>{const c=google.accounts.oauth2.initTokenClient({client_id:st.clientId,scope:SCOPE,
+    callback:r=>{if(r.error)return rej(new Error(r.error_description||r.error));if(!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){st.connected=false;saveSt();return rej(new Error('No se marcó la casilla del permiso de Drive en la ventana de Google. Pulsa de nuevo «Guardar en Drive ahora» y márcala.'))}tok={t:r.access_token,exp:Date.now()+r.expires_in*1000};ls(KT,JSON.stringify(tok));res(tok.t)},
+    error_callback:e=>rej(new Error(e.type==='popup_closed'?'Ventana de Google cerrada':e.message||'Acceso cancelado'))});
+    c.requestAccessToken({prompt:st.connected?'':'consent'})})}
+async function api(url,opt={}){const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+tok.t}});
+  if(r.status===401){tok=null;ls(KT,'null');const e=new Error('La sesión de Google caducó: toca «Guardar en Drive»');e.auth=1;throw e}
+  if(!r.ok){let why='';try{const j=await r.json();const er=j.error||{};const rs=(er.errors&&er.errors[0]&&er.errors[0].reason)||er.status||'';
+    why=/accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(er.message+rs)?'La API de Google Drive no está activada en tu proyecto de Google Cloud (o se activó hace menos de unos minutos). Actívala en console.cloud.google.com › Google Drive API › Habilitar.'
+      :/insufficient|PERMISSION_DENIED|scope/i.test(er.message+rs)?'Google no ha dado permiso para Drive. Pulsa «Desconectar», luego «Guardar en Drive ahora» y marca la casilla de Drive.'
+      :(er.message||'')}catch(x){}
+    if(r.status===403&&/permiso/.test(why)){tok=null;ls(KT,'null');st.connected=false;saveSt()}
+    const e=new Error(`Drive respondió ${r.status}${why?': '+why:''}`);e.status=r.status;throw e}return r}
+const JH={'Content-Type':'application/json'};
+async function list(q){const r=await api(`${DAPI}?q=${encodeURIComponent(q+' and trashed=false')}&fields=files(id,parents,modifiedTime)&orderBy=modifiedTime%20desc&spaces=drive&pageSize=100`);return(await r.json()).files||[]}
+async function ensureFolder(){
+  if(st.folderId){try{const j=await(await api(`${DAPI}/${st.folderId}?fields=id,trashed`)).json();if(!j.trashed)return st.folderId}catch(e){if(e.status!==404)throw e}}
+  const f=(await list(`name='${FOLDER}' and mimeType='${FMIME}'`))[0];if(f)return st.folderId=f.id;
+  return st.folderId=(await(await api(`${DAPI}?fields=id`,{method:'POST',headers:JH,body:JSON.stringify({name:FOLDER,mimeType:FMIME})})).json()).id}
+async function moveIn(f,folder){if((f.parents||[]).includes(folder))return;
+  await api(`${DAPI}/${f.id}?addParents=${folder}${f.parents&&f.parents.length?'&removeParents='+f.parents.join(','):''}&fields=id`,{method:'PATCH',headers:JH,body:'{}'})}
+const trash=id=>api(`${DAPI}/${id}?fields=id`,{method:'PATCH',headers:JH,body:JSON.stringify({trashed:true})}).catch(()=>{});
+async function putFile(id,name,mime,body,folder){
+  if(id){try{await api(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':mime},body});return id}catch(e){if(e.status!==404)throw e}}
+  const b='lqhp'+Math.random().toString(36).slice(2),meta={name,mimeType:mime,parents:[folder]};
+  const data=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n${body}\r\n--${b}--`;
+  const r=await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:data});return(await r.json()).id}
+function mergeIn(rem){let n=0;for(const k of['jornadas','capturas']){const m=new Map(db[k].map(x=>[x.id,x]));(rem[k]||[]).forEach(r=>{const l=m.get(r.id);if(!l||(r.updatedAt||0)>(l.updatedAt||0)){m.set(r.id,r);n++}});db[k]=[...m.values()]}
+  if(st.active&&!jById(st.active)){st.active=null;saveSt()}return n}
+async function sync(interactive){
+  if(syncing)return;if(!st.clientId){if(interactive)location.hash='datos';return}
+  if(!navigator.onLine){paintPill();if(interactive)toast('Sin conexión: se subirá cuando haya cobertura');return}
+  try{if(!tokOk()){if(!interactive)return paintPill();await getToken();st.connected=true;saveSt()}
+    syncing=true;paintPill();const t0=Date.now();
+    const folder=await ensureFolder();
+    // todas las copias del JSON (también las antiguas de la raíz): se fusionan y se deja una sola dentro de la carpeta
+    const js=await list(`name='${FILE}'`);let got=0;
+    for(const f of js){try{got+=mergeIn(await(await api(`${DAPI}/${f.id}?alt=media`)).json())}catch(e){if(e.status!==404)throw e}}
+    if(js[0])await moveIn(js[0],folder);
+    st.fileId=await putFile(js[0]?.id,FILE,'application/json',JSON.stringify({app:'lo-que-hemos-pescado',v:1,guardado:new Date().toISOString(),jornadas:db.jornadas,capturas:db.capturas}),folder);
+    for(const f of js.slice(1))await trash(f.id);
+    const cs=await list(`name='${CSVF}'`);if(cs[0])await moveIn(cs[0],folder);
+    st.csvId=await putFile(cs[0]?.id,CSVF,'text/csv',csv(),folder);
+    for(const f of cs.slice(1))await trash(f.id);
+    st.lastSync=t0;lastErr='';saveSt();save(true);if(got)softRender();if(interactive)toast(got?`Sincronizado: ${got} cambios recibidos`:'Guardado en Drive')}
+  catch(e){lastErr=e.message;if(interactive||!e.auth)toast(e.message)}
+  finally{syncing=false;paintPill();if(cur==='datos'&&!busyTyping())renderDatos();if(pending()&&tokOk())autoSync()}}
+let aT;function autoSync(){clearTimeout(aT);if(st.auto!==false&&tokOk())aT=setTimeout(()=>sync(false),1500)}
+/* sincronización continua: cada minuto (recoge también lo apuntado en el otro móvil) y renovación del permiso de Google aprovechando un toque del usuario */
+setInterval(()=>{if(st.auto!==false&&tokOk()&&navigator.onLine&&!document.hidden)sync(false)},60000);
+function keepAlive(){if(st.clientId&&st.connected&&st.auto!==false&&navigator.onLine&&(!tok||tok.exp<Date.now()+10*60000))getToken(true).then(()=>sync(false)).catch(()=>{})}
+let pendingRender=false;
+const busyTyping=()=>{const a=document.activeElement;return !!(a&&a.matches('input,textarea,select')&&$('main').contains(a))};
+function softRender(){if(busyTyping()||(cur==='pescar'&&$$('#v-pescar form input[type=text],#v-pescar textarea').some(i=>i.value.trim()))){pendingRender=true;return}render()}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pendingRender&&!busyTyping()&&!(cur==='pescar'&&$$('#v-pescar form input[type=text],#v-pescar textarea').some(i=>i.value.trim()))){pendingRender=false;render()}},300));
+function paintPill(){const p=$('#pill'),n=pending();let c='',t;
+  if(syncing){c='busy';t='Sincronizando…'}
+  else if(!st.clientId){t=memOnly?'Sin almacenamiento':'Solo en este móvil'}
+  else if(!navigator.onLine){c=n?'pend':'';t=n?`${n} cambios sin subir`:'Sin conexión'}
+  else if(n||!st.lastSync){c='pend';t=st.lastSync?`Subir ${n} cambios`:'Guardar en Drive'}
+  else{c='ok';t='En Drive '+new Date(st.lastSync).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}
+  p.className='pill '+c;$('span',p).textContent=t}
+$('#pill').onclick=()=>st.clientId?sync(true):(location.hash='datos');
+addEventListener('online',()=>{paintPill();sync(false)});addEventListener('offline',paintPill);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(false)});
+
+/* ---------- export / import ---------- */
+function csv(){const H=['Fecha','Lugar','Momento','El tiempo','Luna','Temperatura','Momento del mar','Entorno','Viento','Fuerza viento','Notas jornada','Quien','Pez','Cantidad','Tamaño pez','Peso (g)','Longitud (cm)','Caña','Señuelo','Cebo','Detalle'];
+  const q=v=>{v=v==null?'':String(v);return/[",\n;]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
+  return '﻿'+[H,...rowsAll().sort((a,b)=>(a.j.fecha||'').localeCompare(b.j.fecha||'')).map(({j,c})=>[j.fecha,j.lugar,j.momento,j.tiempo,j.luna,j.temperatura,j.momentoMar,j.entorno,j.viento,j.fuerzaViento,j.notas,c.quien,c.pez,c.cantidad,c.tamano,c.pesoG,c.longitudCm,c.cana,c.senuelo,c.cebo,c.detalle])].map(r=>r.map(q).join(',')).join('\n')}
+function download(name,text,type){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){toast('Este navegador no permite descargar aquí')}}
+
+/* ---------- vista Datos ---------- */
+function renderDatos(){
+  const v=$('#v-datos'),n=pending(),inc=J().filter(j=>reqMiss(j).length).length;
+  v.innerHTML=`<h2>Google Drive y datos</h2>
+  <div class="card"><h3>Copia en tu Google Drive</h3>
+   <p class="small">${st.lastSync?`Última copia: <b>${new Date(st.lastSync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})}</b>. ${n?`Hay <b>${n}</b> cambios pendientes de subir.`:'Todo está subido.'}`:'Todavía no se ha guardado nada en Drive. Todo se guarda en este dispositivo y funciona sin cobertura.'}</p>
+   ${lastErr?`<p class="err">${esc(lastErr)}</p>`:''}
+   <p class="small muted">Se guardan en la carpeta <b>${FOLDER}</b> de tu Drive: <code>${FILE}</code> (la copia completa que usa la app) y <code>${CSVF}</code> (para abrir con Hojas de cálculo o Excel). Si usáis la app en dos móviles con la misma cuenta de Google, se juntan los datos de ambos.</p>
+   ${field('cid','ID de cliente de Google (OAuth)',`<input type="text" id="cid" value="${esc(st.clientId||'')}" placeholder="123456-abc.apps.googleusercontent.com" autocomplete="off">`,{hint:'Se configura una sola vez. Pasos más abajo.'})}
+   <label class="small" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="auto" ${st.auto!==false?'checked':''} style="width:20px;height:20px"> Subir los cambios automáticamente cuando haya conexión</label>
+   <div class="btns"><button class="btn pri" id="sy" type="button">Guardar en Drive ahora</button>${st.connected?`<button class="btn ghost" id="disc" type="button">Desconectar</button>`:''}</div>
+   <details style="margin-top:12px"><summary>Cómo conseguir el ID de cliente (10 minutos, una vez)</summary><ol class="help small">
+    <li>Entra en <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> con tu cuenta y crea un proyecto (p. ej. «Pesca»).</li>
+    <li>En <b>APIs y servicios › Biblioteca</b>, activa <b>Google Drive API</b>.</li>
+    <li>En <b>Pantalla de consentimiento de OAuth</b>: tipo «Externo», pon nombre y tu correo, y añádete como <b>usuario de prueba</b> (y a quien vaya a usarla).</li>
+    <li>En <b>Credenciales › Crear credenciales › ID de cliente de OAuth</b>: tipo «Aplicación web». En <b>Orígenes de JavaScript autorizados</b> pon la dirección donde está la app: <code>${esc(location.origin)}</code></li>
+    <li>Copia el ID que te da (acaba en <code>.apps.googleusercontent.com</code>) y pégalo arriba.</li></ol></details>
   </div>
+  <div class="card"><h3>Exportar e importar</h3><div class="btns">
+   <button class="btn sea" id="xcsv" type="button">Descargar Excel (CSV)</button><button class="btn ghost" id="xjson" type="button">Descargar copia completa</button>
+   <label class="btn ghost">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+   <p class="hint">Importar una copia la junta con lo que ya hay; no duplica.</p></div>
+  <div class="card"><h3>Datos</h3><p class="small">${fN(J().length)} jornadas y ${fN(C().length)} registros de captura (${fN(C().reduce((s,c)=>s+c.cantidad,0))} piezas). Incluye lo importado de vuestra hoja de cálculo.</p>
+   ${inc?`<p class="small"><b>${inc} jornadas importadas</b> no tienen algún dato obligatorio (lugar, momento o tiempo). <a href="#jornadas" id="goinc">Revisarlas</a></p>`:''}
+   <p class="small"><b>Versión de la app: ${VERSION}</b></p>
+   <p class="small muted">Para tenerla como app: en el móvil, menú del navegador › «Añadir a pantalla de inicio». Así abre sin cobertura.</p></div>`;
+  $('#cid').onchange=e=>{st.clientId=e.target.value.trim();st.connected=false;tok=null;ls(KT,'null');saveSt();paintPill()};
+  $('#auto').onchange=e=>{st.auto=e.target.checked;saveSt()};
+  $('#sy').onclick=()=>{st.clientId=$('#cid').value.trim();saveSt();sync(true)};
+  const d=$('#disc');if(d)d.onclick=()=>{try{google.accounts.oauth2.revoke(tok?.t,()=>{})}catch(e){}tok=null;ls(KT,'null');st.connected=false;saveSt();renderDatos();paintPill()};
+  $('#xcsv').onclick=()=>download(`lo-que-hemos-pescado-${today()}.csv`,csv(),'text/csv');
+  $('#xjson').onclick=()=>download(`lo-que-hemos-pescado-${today()}.json`,JSON.stringify({jornadas:db.jornadas,capturas:db.capturas}),'application/json');
+  $('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const n=mergeIn(JSON.parse(await f.text()));save();render();toast(`${n} registros importados`)}catch(x){toast('Ese archivo no es una copia válida')}};
+  const gi=$('#goinc');if(gi)gi.onclick=()=>{jInc=true}}
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+/* ---------- navegación ---------- */
+let cur='pescar';
+const VIEWS={pescar:renderPescar,jornadas:renderJornadas,analisis:renderAnalisis,datos:renderDatos};
+function route(){const h=location.hash.slice(1);cur=VIEWS[h]?h:'pescar';$$('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+cur));$$('nav.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===cur));render()}
+function render(){VIEWS[cur]();paintPill();const a=st.active&&jById(st.active);$('#sub').textContent=a?`Pescando en ${a.lugar}`:'Cuaderno de capturas'}
+addEventListener('hashchange',()=>{route();scrollTo(0,0)});
 
-  <!-- ===================== PANEL INFERIOR ===================== -->
-  <section id="sheet" class="sheet" aria-label="Consulta">
-    <button id="sheetHandle" class="sheet-handle" type="button" aria-expanded="true" aria-controls="sheetBody">
-      <span class="grip" aria-hidden="true"></span>
-      <span id="pointLabel" class="point-label">Toca el mapa para elegir tu pesquero</span>
-    </button>
-
-    <div id="sheetBody" class="sheet-body">
-      <div class="row">
-        <label class="field grow">
-          <span>Día</span>
-          <select id="selDate"></select>
-        </label>
-      </div>
-      <div class="row">
-        <label class="field">
-          <span>Desde</span>
-          <select id="selFrom"></select>
-        </label>
-        <label class="field">
-          <span>Hasta</span>
-          <select id="selTo"></select>
-        </label>
-      </div>
-      <p id="rangeError" class="field-error" hidden>“Hasta” tiene que ser posterior a “Desde”.</p>
-
-      <div class="actions">
-        <button id="btnQuery" class="btn primary" type="button" disabled>Consultar condiciones</button>
-        <button id="btnSave" class="btn secondary" type="button" disabled>Guardar pesquero</button>
-      </div>
-
-      <div id="spotsWrap" class="spots" hidden>
-        <h2 class="spots-title">Mis pesqueros</h2>
-        <ul id="spotsList" class="spots-list"></ul>
-      </div>
-
-      <button id="btnAnalysis" class="btn secondary full" type="button">Análisis de previsiones pasadas</button>
-
-      <button id="btnLast" class="btn link" type="button" hidden>Ver la última consulta guardada</button>
-    </div>
-  </section>
-
-  <!-- ===================== RESULTADOS ===================== -->
-  <section id="results" class="results" aria-label="Condiciones" hidden>
-    <header class="results-head">
-      <button id="btnClose" class="btn-close" type="button" aria-label="Volver al mapa">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <div class="results-titles">
-        <p class="print-only print-brand">Pesca Galicia · Informe de condiciones</p>
-        <h1 id="resTitle">Condiciones</h1>
-        <p id="resSub" class="sub"></p>
-      </div>
-      <button id="btnPdf" class="btn-pdf" type="button" disabled aria-label="Exportar a PDF para compartir">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
-        <span>PDF</span>
-      </button>
-    </header>
-    <div class="res-actions">
-      <button id="btnExport" class="btn-export" type="button" disabled>Exportar previsiones</button>
-    </div>
-    <div id="resBanner" class="banner" hidden></div>
-    <div id="resBody" class="results-body"></div>
-    <p id="printFoot" class="print-only print-foot"></p>
-  </section>
-
-  <!-- ============ ANÁLISIS DE PREVISIONES PASADAS ============ -->
-  <section id="analysis" class="results" aria-label="Análisis de previsiones pasadas" hidden>
-    <header class="results-head">
-      <button id="btnAnClose" class="btn-close" type="button" aria-label="Volver al mapa">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <div class="results-titles">
-        <h1>Previsiones pasadas</h1>
-        <p id="anStatus" class="sub"></p>
-      </div>
-      <button id="btnSync" class="btn-pdf" type="button" aria-label="Sincronizar con Google Drive">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12A8 8 0 0 1 18.3 7.1M18 3v4.5h-4.5M6 21v-4.5h4.5"/></svg>
-        <span>Sincronizar</span>
-      </button>
-    </header>
-    <div class="an-bar">
-      <input id="anSearch" type="search" placeholder="Buscar por pesquero, puerto o fecha" aria-label="Buscar previsiones">
-      <button id="btnCompare" class="btn primary" type="button" disabled>Comparar (0)</button>
-    </div>
-    <div id="anBody" class="results-body"></div>
-  </section>
-
-  <!-- ===================== AJUSTES ===================== -->
-  <dialog id="dlgSettings" class="dialog">
-    <form method="dialog">
-      <h2>MeteoGalicia</h2>
-      <p class="hint">La clave se lee del fichero <code>config.js</code>. Lo que escribas aquí tiene prioridad sobre ese fichero en este dispositivo; deja el campo vacío para volver a usar el del fichero.</p>
-      <p id="keySource" class="hint"></p>
-      <label class="field">
-        <span>API Key</span>
-        <input id="inpKey" type="text" autocomplete="off" spellcheck="false" placeholder="Pega aquí tu clave">
-      </label>
-      <label class="field">
-        <span>URL base de la API (o de tu proxy)</span>
-        <input id="inpBase" type="url" spellcheck="false">
-      </label>
-      <h2 class="dlg-sub">Google Drive</h2>
-      <p id="driveInfo" class="hint"></p>
-      <div class="actions">
-        <button id="btnDriveConnect" class="btn secondary" type="button">Conectar</button>
-        <button id="btnDriveOff" class="btn secondary" type="button">Desconectar</button>
-      </div>
-      <p class="hint app-version">Versión de la app: 12</p>
-      <div class="actions">
-        <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
-        <button id="btnSaveSettings" value="ok" class="btn primary" type="submit">Guardar ajustes</button>
-      </div>
-    </form>
-  </dialog>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/suncalc/1.9.0/suncalc.min.js"></script>
-  <!-- Configuración externa (API Key). Debe cargarse antes que app.js -->
-  <script src="config.js"></script>
-  <!-- Reglas y textos de pesca de lubina (editable) -->
-  <script src="lubina.js"></script>
-  <script src="app.js"></script>
-  <!-- Exportar previsiones a Google Drive, historial y análisis -->
-  <script src="sync.js"></script>
+load();route();
+if(st.clientId&&navigator.onLine)loadGis().catch(()=>{});
+if(tokOk()&&pending())sync(false);
+if('serviceWorker'in navigator&&location.protocol!=='file:'&&window.top===window){
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
+  let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!done){done=true;location.reload()}});}
+}
+</script>
 </body>
 </html>
