@@ -10,6 +10,7 @@ pesca/
 ├── config.example.js   Plantilla de config.js
 ├── lubina.js           Reglas y textos de pesca de lubina (umbrales editables)
 ├── actividad.js        Calendario de actividad: nota hora a hora y mejores franjas (pesos editables)
+├── capturas.js         Conclusiones: cruza la previsión con las capturas de «Lo que hemos pescado»
 ├── app.js              Lógica principal: mapa, datos, cálculos, informe, PDF
 ├── sync.js             Exportar a Google Drive, historial sincronizado, análisis
 ├── sw.js               Service worker (modo sin conexión)
@@ -43,7 +44,7 @@ GitHub Pages gratuito necesita un repositorio **público**: cualquiera puede lee
 5. En uno o dos minutos la app estará en `https://TU_USUARIO.github.io/pesca-galicia/`.
 6. En cada Android: abre esa dirección en Chrome, menú ⋮ → **Instalar aplicación**.
 
-Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los seis sitios del apartado 8.
+Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los siete sitios del apartado 8.
 
 ### Quitar la app de Netlify
 
@@ -79,6 +80,22 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2c. Conclusiones: previsión + capturas (versión 14)
+
+Botón **Conclusiones: previsión + capturas** del panel inferior. Cruza las jornadas de la app «Lo que hemos pescado» con las condiciones de cada día y dice cuándo y en qué horarios pescáis más. Solo usa jornadas de **Mar** y **Puerto**.
+
+1. **Datos → Cargar fichero**: la copia JSON que descarga «Lo que hemos pescado» (pestaña Datos). **Leer de Google Drive** solo funciona si las dos apps usan el mismo ID de cliente de Google (el permiso `drive.file` no deja ver ficheros de otra app).
+2. **Posición de cada lugar**: la de la propia jornada (botón «📍 Guardar mi posición» de la app de capturas), la de otra jornada del mismo lugar, la de un pesquero guardado con el mismo nombre, o asignada aquí (pesquero, punto del mapa o «lat, lon»). Se guarda en el móvil (`pg.lugares`).
+3. **Calcular condiciones**: para cada jornada, si exportaste la previsión de ese día a menos de 2 km se usa esa; si no, se descargan los datos de Open-Meteo de ese día (previsión o, si es de hace más de ~3 meses, su archivo histórico), el oleaje y el nivel del mar del puerto patrón. Se calcula la misma nota y los mismos factores que en el calendario, **en el horario real de la jornada** (hora de inicio y fin; si no están, el que corresponde al momento apuntado: amanecer = 1 h antes a 1 h después de la salida del sol, etc.). El resultado se guarda en el móvil (`pg.condiciones`).
+4. Pestañas:
+   - **Conclusiones**: resumen, qué grupos rinden un 30 % más que la media (con 3 salidas o más, marcados como indicio, tendencia o bastante fiable) y si la nota del calendario acierta (correlación de Spearman).
+   - **Horarios**: piezas por hora pescada en franjas de 2 h. Usa la hora de cada captura si se apuntó ese mismo día; si no, reparte las piezas en el horario de la jornada.
+   - **Factores**: tablas por nota, marea, coeficiente, presión, oleaje, viento, luz, momento, luna, periodo solunar, mejor franja y lugar; y la relación de cada factor del calendario con vuestras capturas, para ajustar los pesos de `actividad.js`.
+   - **Jornadas**: una fila por jornada con sus condiciones y **Descargar datos cruzados (CSV)**.
+   - Se puede filtrar por especie.
+
+Para que las conclusiones valgan, apuntad también las **salidas sin capturas** y la hora de inicio y fin.
 
 ## 3. Configurar Google Drive (para "Exportar previsiones")
 
@@ -239,6 +256,7 @@ Para la otra app:
 | Mareas | MeteoGalicia API v5 (con clave) o nivel del mar de Open-Meteo Marine en el puerto patrón, con corrección de hora |
 | Lubina | Reglas de `lubina.js` sobre los datos anteriores |
 | Calendario de actividad | `actividad.js` sobre los datos anteriores (más una descarga del día siguiente) y SunCalc |
+| Conclusiones | Capturas de «Lo que hemos pescado» + previsión exportada u Open-Meteo histórico (`historical-forecast-api.open-meteo.com`) |
 | Luna y sol | SunCalc, en el propio móvil |
 | Batimetría | EMODnet Bathymetry |
 | Isobaras | Malla de 88 puntos de Open-Meteo, trazadas en el móvil |
@@ -246,12 +264,13 @@ Para la otra app:
 
 ## 8. Actualizar la versión
 
-Cambia la misma versión en los seis sitios y sube la carpeta completa:
+Cambia la misma versión en los siete sitios y sube la carpeta completa:
 
 - `index.html`: `<meta name="app-version" content="14">` y el texto "Versión de la app: 14"
 - `app.js`: `APP_VERSION`
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
+- `capturas.js`: `CAPTURAS.version`
 - `sync.js`: `PG_SYNC.version`
 - `sw.js`: `VERSION = 'pg-v14'`
 
@@ -261,7 +280,7 @@ Si se mezclan versiones, la app lo avisa al abrirse.
 
 El panel inferior muestra la versión instalada («Versión 14 · al día»). La app lee la versión del `index.html` publicado (la etiqueta `app-version`) al abrirse, al volver a ella, al recuperar la cobertura y cada 30 minutos. Si la publicada es mayor, avisa y muestra el botón **Actualizar**, que renueva el service worker y recarga la app: ya no hace falta cerrarla y abrirla dos veces.
 
-- Basta con subir la versión en los seis sitios de arriba; no hay que tocar nada más.
+- Basta con subir la versión en los siete sitios de arriba; no hay que tocar nada más.
 - GitHub Pages puede tardar unos minutos (hasta ~10) en servir el fichero nuevo, así que el aviso puede llegar con ese retraso.
 - Los móviles que aún tengan la versión 13 no tienen este aviso: esa primera vez hay que cerrar y abrir la app dos veces.
 

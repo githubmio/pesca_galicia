@@ -498,3 +498,29 @@ button, select, input { font: inherit; color: inherit; }
   .res-tabs { display: none !important; }
   .tab-panel[hidden] { display: block !important; }
 }
+
+/* ============ CONCLUSIONES: PREVISIÓN + CAPTURAS (v14) ============ */
+#concl .an-bar select { flex: 1; min-width: 0; height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: var(--radius-s); font-size: 16px; font-weight: 700; background: var(--paper); }
+#concl .an-bar:has(select[hidden]) { display: none; }
+.cc-warn { background: #FFF0F2; border: 2px solid var(--alert); border-radius: var(--radius-s); padding: 8px 10px; margin: 0 0 12px; }
+.cc-list { margin: 0; padding-left: 20px; }
+.cc-list li { margin-bottom: 8px; }
+.cc-conf { display: inline-block; font-size: 12px; font-weight: 800; background: var(--mist); border-radius: 999px; padding: 1px 8px; color: var(--rock); }
+.cc-best { margin: 10px 0 0; }
+.cc-tab { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.cc-tab th, .cc-tab td { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.cc-tab th { font-size: 12px; color: var(--rock); }
+.cc-tab tr.cc-few td { color: var(--rock); }
+.cc-wide th, .cc-wide td { white-space: nowrap; }
+.cc-bar { display: inline-block; width: calc(var(--w) * 0.7); max-width: 120px; min-width: 2px; height: 10px; background: #1B7F3B; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.cc-tab tr.cc-few .cc-bar { background: var(--line); }
+.cc-lugares { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cc-lugares li { border: 2px solid var(--line); border-radius: var(--radius-s); padding: 8px 10px; }
+.cc-l-h { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.cc-l-h small { color: var(--rock); }
+.cc-l-a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cc-l-a select, .cc-l-a input { height: 40px; border: 2px solid var(--ink); border-radius: var(--radius-s); padding: 0 8px; font-size: 15px; background: var(--paper); min-width: 0; }
+.cc-l-a input { flex: 1 1 150px; }
+.cc-file { display: inline-flex; align-items: center; justify-content: center; }
+@media print { #concl { display: none !important; } }
+.cc-tab td:has(.cc-bar) { white-space: nowrap; }

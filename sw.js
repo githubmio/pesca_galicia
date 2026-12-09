@@ -14,7 +14,7 @@ const TILE_CACHE = `${VERSION}-tiles`;
 const MAX_TILES = 400;
 
 const SHELL = [
-  './', './index.html', './styles.css', './lubina.js', './app.js', './actividad.js', './sync.js', './manifest.json',
+  './', './index.html', './styles.css', './lubina.js', './app.js', './actividad.js', './sync.js', './capturas.js', './manifest.json',
   './icon-192.png', './icon-512.png', './config.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',

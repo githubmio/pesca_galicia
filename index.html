@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0E2A3F">
-  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version, ACTIVIDAD.version y PG_SYNC.version -->
+  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version, ACTIVIDAD.version, CAPTURAS.version y PG_SYNC.version -->
   <meta name="app-version" content="14">
   <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
   <title>Pesca Galicia</title>
@@ -70,6 +70,7 @@
       </div>
 
       <button id="btnAnalysis" class="btn secondary full" type="button">Análisis de previsiones pasadas</button>
+      <button id="btnConcl" class="btn secondary full" type="button">Conclusiones: previsión + capturas</button>
 
       <button id="btnLast" class="btn link" type="button" hidden>Ver la última consulta guardada</button>
 
@@ -125,6 +126,22 @@
     <div id="anBody" class="results-body"></div>
   </section>
 
+  <!-- ====== CONCLUSIONES: PREVISIÓN + CAPTURAS (capturas.js) ====== -->
+  <section id="concl" class="results" aria-label="Conclusiones de previsión y capturas" hidden>
+    <header class="results-head">
+      <button id="btnCcClose" class="btn-close" type="button" aria-label="Volver al mapa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="results-titles">
+        <h1>Conclusiones</h1>
+        <p id="ccStatus" class="sub"></p>
+      </div>
+    </header>
+    <nav id="ccTabs" class="res-tabs" role="tablist" aria-label="Apartados de las conclusiones"></nav>
+    <div class="an-bar"><select id="ccSpecies" aria-label="Especie" hidden></select></div>
+    <div id="ccBody" class="results-body"></div>
+  </section>
+
   <!-- ===================== AJUSTES ===================== -->
   <dialog id="dlgSettings" class="dialog">
     <form method="dialog">
@@ -171,5 +188,7 @@
   <script src="actividad.js"></script>
   <!-- Exportar previsiones a Google Drive, historial y análisis -->
   <script src="sync.js"></script>
+  <!-- Conclusiones: cruza la previsión con las capturas de «Lo que hemos pescado» -->
+  <script src="capturas.js"></script>
 </body>
 </html>

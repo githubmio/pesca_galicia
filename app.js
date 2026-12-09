@@ -1909,7 +1909,10 @@ function checkVersions() {
   const lubV = typeof LUBINA !== 'undefined' ? (LUBINA.version || '?') : null;
   const syncV = typeof PG_SYNC !== 'undefined' ? (PG_SYNC.version || '?') : null;
   const actV = typeof ACTIVIDAD !== 'undefined' ? (ACTIVIDAD.version || '?') : null;
+  const capV = typeof CAPTURAS !== 'undefined' ? (CAPTURAS.version || '?') : null;
   const problems = [];
+  if (capV === null) problems.push('falta capturas.js');
+  else if (capV !== APP_VERSION) problems.push(`capturas.js es de la versión ${capV}`);
   if (actV === null) problems.push('falta actividad.js');
   else if (actV !== APP_VERSION) problems.push(`actividad.js es de la versión ${actV}`);
   if (syncV === null) problems.push('falta sync.js');
