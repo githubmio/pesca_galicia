@@ -879,11 +879,11 @@ function arrow(deg) {
 /* Pestañas del informe: cada una agrupa bloques del mismo tipo */
 const RES_TABS = [
   { key: 'horas', name: 'Mejores horas' },
-  { key: 'resumen', name: 'Resumen' },
-  { key: 'lubina', name: 'Lubina' },
+  { key: 'mapa', name: 'Mapa' },
+  { key: 'barometro', name: 'Barómetro' },
   { key: 'mar', name: 'Viento y mar' },
   { key: 'mareas', name: 'Mareas y luna' },
-  { key: 'mapas', name: 'Mapas' },
+  { key: 'batimetria', name: 'Batimetría' },
 ];
 
 function renderResTabs() {
@@ -948,15 +948,16 @@ function render(q, d, fromCache) {
   // Cada bloque va a una pestaña del informe (RES_TABS)
   const blocks = [
     ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
-    ['Zona seleccionada', 'resumen', () => blockMap(q, d)],
-    ['Resumen del día', 'resumen', () => blockA(q, d)],
-    ['Lubina', 'lubina', () => blockLubina(q, d)],
+    ['Zona seleccionada', 'mapa', () => blockMap(q, d)],
+    ['Resumen del día', 'mapa', () => blockA(q, d)],
+    ['Lubina: presión', 'barometro', () => blockLubina(q, d, 'presion')],
+    ['Isobaras', 'barometro', () => blockIsobars(q, d)],
+    ['Lubina: agua y ola', 'mar', () => blockLubina(q, d, 'mar')],
     ['Viento y oleaje', 'mar', () => blockB(q, d)],
     ['Mar de fondo', 'mar', () => blockSwell(q, d)],
     ['Mareas', 'mareas', () => blockC(q, d)],
     ['Luna y sol', 'mareas', () => blockD(q)],
-    ['Batimetría', 'mapas', () => blockBathy()],
-    ['Isobaras', 'mapas', () => blockIsobars(q, d)],
+    ['Batimetría', 'batimetria', () => blockBathy()],
   ];
   body.innerHTML = RES_TABS.map((t) => `<div class="tab-panel" id="panel-${t.key}" role="tabpanel" aria-labelledby="tab-${t.key}" data-tab="${t.key}">
       ${blocks.filter((b) => b[1] === t.key).map(([name, , fn]) => safeBlock(name, fn)).join('')}
@@ -1077,7 +1078,12 @@ function sparkline(ts, ps, tMark) {
   </figure>`;
 }
 
-function blockLubina(q, d) {
+/**
+ * Bloque Lubina, en dos partes para las pestañas del informe:
+ *   part 'mar'     → agua y ola máxima (pestaña «Viento y mar»)
+ *   part 'presion' → presión y consejos (pestaña «Barómetro»)
+ */
+function blockLubina(q, d, part = 'all') {
   const dayStart = naiveMs(`${q.date}T00:00`);
   const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
   const mh = d.marine?.hourly;
@@ -1137,15 +1143,20 @@ function blockLubina(q, d) {
     pressureHtml = verdict('Presión', '–', null);
   }
 
-  return `
-  <section class="block">
-    <h2>Lubina <span class="src">Orientativo</span></h2>
-    <div class="block-inner lubina">
+  const marHtml = `
       ${verdict('Agua', sstAvg != null ? `${fmtNum(sstAvg, 1)} °C` : '–', T)}
-      ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}
+      ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}`;
+  const presionHtml = `
       ${pressureHtml}
       <label class="tips-toggle"><input type="checkbox" id="chkTips"> Consejos</label>
-      <div id="tipsBox" class="tips" hidden>${LUBINA.TIPS_HTML}</div>
+      <div id="tipsBox" class="tips" hidden>${LUBINA.TIPS_HTML}</div>`;
+  const title = part === 'mar' ? 'Lubina: agua y ola' : part === 'presion' ? 'Lubina: presión' : 'Lubina';
+  return `
+  <section class="block">
+    <h2>${title} <span class="src">Orientativo</span></h2>
+    <div class="block-inner lubina">
+      ${part !== 'presion' ? marHtml : ''}
+      ${part !== 'mar' ? presionHtml : ''}
     </div>
   </section>`;
 }

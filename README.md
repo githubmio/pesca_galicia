@@ -55,7 +55,7 @@ La dirección nueva es otro sitio para el navegador: **los pesqueros guardados n
 
 ## 2a. Pestañas del informe (versión 14)
 
-El informe de resultados se divide en pestañas, bajo la cabecera: **Mejores horas** (calendario de actividad), **Resumen** (zona y resumen del día), **Lubina**, **Viento y mar** (tabla hora a hora y mar de fondo), **Mareas y luna** y **Mapas** (batimetría e isobaras). La app recuerda la última pestaña abierta. El PDF sigue incluyendo toda la información.
+El informe de resultados se divide en pestañas, bajo la cabecera: **Mejores horas** (calendario de actividad), **Mapa** (zona y resumen del día), **Barómetro** (presión para la lubina, consejos e isobaras), **Viento y mar** (agua y ola máxima para la lubina, tabla hora a hora y mar de fondo), **Mareas y luna** y **Batimetría**. La app recuerda la última pestaña abierta. El PDF sigue incluyendo toda la información.
 
 ## 2b. Calendario de actividad (versión 14)
 
