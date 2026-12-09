@@ -487,3 +487,14 @@ button, select, input { font: inherit; color: inherit; }
 .app-ver b { color: var(--alert); }
 .app-ver .btn.sm { height: 40px; flex: none; }
 .app-ver:empty { display: none; }
+
+/* Pestañas del informe */
+.res-tabs { flex: none; display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; background: var(--sea); padding: 0 12px 10px; }
+.res-tabs::-webkit-scrollbar { display: none; }
+.res-tab { flex: none; height: 40px; padding: 0 14px; border-radius: 999px; border: 2px solid var(--paper); background: transparent; color: var(--paper); font-weight: 800; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.res-tab[aria-selected="true"] { background: var(--buoy); color: var(--ink); border-color: var(--buoy); }
+.res-tabs:empty { display: none; }
+@media print {
+  .res-tabs { display: none !important; }
+  .tab-panel[hidden] { display: block !important; }
+}

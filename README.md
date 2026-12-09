@@ -53,6 +53,10 @@ Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los 
 
 La dirección nueva es otro sitio para el navegador: **los pesqueros guardados no pasan solos** de una dirección a otra. Apúntalos antes de desinstalar y guárdalos otra vez en la nueva. El historial de previsiones sí vuelve solo al pulsar **Sincronizar**, porque está en Google Drive.
 
+## 2a. Pestañas del informe (versión 14)
+
+El informe de resultados se divide en pestañas, bajo la cabecera: **Mejores horas** (calendario de actividad), **Resumen** (zona y resumen del día), **Lubina**, **Viento y mar** (tabla hora a hora y mar de fondo), **Mareas y luna** y **Mapas** (batimetría e isobaras). La app recuerda la última pestaña abierta. El PDF sigue incluyendo toda la información.
+
 ## 2b. Calendario de actividad (versión 14)
 
 Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del **día elegido y del día siguiente** y da:

@@ -876,6 +876,43 @@ function arrow(deg) {
   return `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${(deg + 180) % 360}deg)" aria-hidden="true"><path d="M12 2l6 12h-4v8h-4v-8H6z"/></svg>`;
 }
 
+/* Pestañas del informe: cada una agrupa bloques del mismo tipo */
+const RES_TABS = [
+  { key: 'horas', name: 'Mejores horas' },
+  { key: 'resumen', name: 'Resumen' },
+  { key: 'lubina', name: 'Lubina' },
+  { key: 'mar', name: 'Viento y mar' },
+  { key: 'mareas', name: 'Mareas y luna' },
+  { key: 'mapas', name: 'Mapas' },
+];
+
+function renderResTabs() {
+  const nav = $('#resTabs');
+  if (!nav) return;
+  nav.innerHTML = RES_TABS.map((t) => `<button type="button" role="tab" id="tab-${t.key}" class="res-tab" data-tab="${t.key}" aria-controls="panel-${t.key}">${esc(t.name)}</button>`).join('');
+}
+
+/** Muestra una pestaña del informe y oculta las demás */
+function showResTab(key, scrollTop = true) {
+  if (!RES_TABS.some((t) => t.key === key)) key = RES_TABS[0].key;
+  state.resTab = key;
+  document.querySelectorAll('#resBody .tab-panel').forEach((p) => { p.hidden = p.dataset.tab !== key; });
+  document.querySelectorAll('#resTabs .res-tab').forEach((b) => {
+    const on = b.dataset.tab === key;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && scrollTop) b.scrollIntoView({ block: 'nearest', inline: 'center' });
+  });
+  if (scrollTop) $('#resBody').scrollTop = 0;
+  // Los mapas que estaban ocultos recalculan su tamaño al verse
+  [miniMap, ...subMaps].filter(Boolean).forEach((m) => {
+    try {
+      const el = m.getContainer();
+      if (el.offsetParent !== null) { const c = m.getCenter(), z = m.getZoom(); m.invalidateSize({ animate: false }); m.setView(c, z, { animate: false }); }
+    } catch { /* mapa ya cerrado */ }
+  });
+}
+
 /**
  * @param fromCache false = consulta nueva · true = última consulta guardada (sin conexión)
  *                  'archive' = previsión exportada abierta desde "Análisis de previsiones pasadas"
@@ -908,22 +945,28 @@ function render(q, d, fromCache) {
   clearSubMaps();
   // Cada bloque se genera por separado: si uno falla, se avisa en su sitio
   // y el resto del informe se muestra igualmente.
+  // Cada bloque va a una pestaña del informe (RES_TABS)
   const blocks = [
-    ['Zona seleccionada', () => blockMap(q, d)],
-    ['Resumen del día', () => blockA(q, d)],
-    ['Calendario de actividad', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
-    ['Lubina', () => blockLubina(q, d)],
-    ['Viento y oleaje', () => blockB(q, d)],
-    ['Mar de fondo', () => blockSwell(q, d)],
-    ['Mareas', () => blockC(q, d)],
-    ['Luna y sol', () => blockD(q)],
-    ['Batimetría', () => blockBathy()],
-    ['Isobaras', () => blockIsobars(q, d)],
+    ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
+    ['Zona seleccionada', 'resumen', () => blockMap(q, d)],
+    ['Resumen del día', 'resumen', () => blockA(q, d)],
+    ['Lubina', 'lubina', () => blockLubina(q, d)],
+    ['Viento y oleaje', 'mar', () => blockB(q, d)],
+    ['Mar de fondo', 'mar', () => blockSwell(q, d)],
+    ['Mareas', 'mareas', () => blockC(q, d)],
+    ['Luna y sol', 'mareas', () => blockD(q)],
+    ['Batimetría', 'mapas', () => blockBathy()],
+    ['Isobaras', 'mapas', () => blockIsobars(q, d)],
   ];
-  body.innerHTML = blocks.map(([name, fn]) => safeBlock(name, fn)).join('');
+  body.innerHTML = RES_TABS.map((t) => `<div class="tab-panel" id="panel-${t.key}" role="tabpanel" aria-labelledby="tab-${t.key}" data-tab="${t.key}">
+      ${blocks.filter((b) => b[1] === t.key).map(([name, , fn]) => safeBlock(name, fn)).join('')}
+    </div>`).join('');
+  renderResTabs();
+  // Los mapas se crean con todas las pestañas visibles (Leaflet necesita su tamaño) y después se ocultan
   [['zona', initMiniMap], ['batimetría', initBathy], ['isobaras', initIsobars]].forEach(([name, fn]) => {
     try { fn(q, d); } catch (e) { reportError(`mapa de ${name}`, e); }
   });
+  showResTab(state.resTab || RES_TABS[0].key, false);
   // Casilla "Consejos": desmarcada por defecto en cada consulta
   const chk = $('#chkTips');
   if (chk) chk.addEventListener('change', (e) => { $('#tipsBox').hidden = !e.target.checked; });
@@ -1757,6 +1800,7 @@ async function consult() {
   $('#resSub').textContent = '';
   $('#resBanner').hidden = true;
   $('#resBody').innerHTML = '<p class="loading">Descargando previsión, oleaje y mareas…</p>';
+  if ($('#resTabs')) $('#resTabs').innerHTML = '';
   showResults();
 
   let data;
@@ -1974,6 +2018,14 @@ function init() {
     else state.map.invalidateSize();
   });
   on('#btnPdf', 'click', exportPdf);
+  on('#resTabs', 'click', (e) => { const b = e.target.closest('.res-tab'); if (b) showResTab(b.dataset.tab); });
+  on('#resTabs', 'keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const i = RES_TABS.findIndex((t) => t.key === state.resTab);
+    const next = RES_TABS[(i + (e.key === 'ArrowRight' ? 1 : RES_TABS.length - 1)) % RES_TABS.length].key;
+    showResTab(next);
+    $(`#tab-${next}`)?.focus();
+  });
 
   on('#sheetHandle', 'click', () => {
     const sheet = $('#sheet');
