@@ -220,6 +220,11 @@ async function renderInvites() {
   const published = admin && cfg.pub && JSON.stringify(cfg.pub) === JSON.stringify(admin.pub);
   const list = invGet(INV.ls.list) || [];
   const lqUrl = invGet(INV.ls.lqUrl) || '';
+  // Cambios de anulación que aún no están en el invitaciones.json publicado
+  const pubRev = new Set(cfg.online ? cfg.revoked : []);
+  const unpublished = published && cfg.online
+    ? list.filter((x) => !!x.revocada !== pubRev.has(x.id))
+    : [];
 
   if (!admin) {
     body.innerHTML = `<section class="block"><h2>Invitaciones</h2><div class="block-inner">
@@ -236,10 +241,13 @@ async function renderInvites() {
   } else {
     body.innerHTML = `
     <section class="block"><h2>Estado <span class="src">${published ? 'activadas' : 'sin publicar'}</span></h2><div class="block-inner">
-      ${published
-        ? '<p class="ok-text" style="margin-top:0">Las invitaciones están activas: las apps piden invitación a quien no la tenga. Tú entras siempre desde este móvil.</p>'
+      ${published && unpublished.length
+        ? `<p class="warn-text" style="margin-top:0">Hay ${unpublished.length === 1 ? 'un cambio' : `${unpublished.length} cambios`} sin subir (${unpublished.map((x) => `${esc(x.n || 'sin nombre')}: ${x.revocada ? 'anulada' : 'reactivada'}`).join(', ')}). Hasta que descargues y subas de nuevo <code>invitaciones.json</code>, no tiene${unpublished.length === 1 ? '' : 'n'} efecto.</p>`
+        : published
+        ? '<p class="ok-text" style="margin-top:0">Las invitaciones están activas y todo está subido: las apps piden invitación a quien no la tenga. Tú entras siempre desde este móvil.</p>'
         : `<p class="warn-text" style="margin-top:0">Falta subir <code>invitaciones.json</code> al repositorio de Pesca Galicia. Hasta entonces las apps siguen abiertas para todos.</p>`}
-      <div class="actions"><button id="invJson" class="btn ${published ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>
+      ${!cfg.online ? '<p class="note warn">Sin conexión: no se puede comprobar qué está publicado.</p>' : ''}
+      <div class="actions"><button id="invJson" class="btn ${published && !unpublished.length ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>
         <button id="invBackup" class="btn secondary" type="button">Copia de las llaves</button></div>
       <p class="note">Tú entras siempre en las dos apps desde este móvil. En otro móvil tuyo, usa «Restaurar copia de las llaves» o créate una invitación.</p>
       <p class="note">Guarda la copia de las llaves fuera del móvil (por ejemplo, en tu Drive). Si la pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se la envíes a nadie: con ella se pueden crear invitaciones.</p>
@@ -260,12 +268,12 @@ async function renderInvites() {
     <section class="block"><h2>Invitaciones creadas <span class="src">${list.filter((x) => !x.revocada).length} activas</span></h2><div class="block-inner">
       ${list.length ? `<ul class="inv-list">${list.slice().reverse().map((x) => `
         <li class="${x.revocada ? 'is-rev' : ''}">
-          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.x ? ` · caduca ${esc(x.x)}` : ''}${x.revocada ? ' · <b>anulada</b>' : ''}</small></div>
+          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.x ? ` · caduca ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
           <div class="inv-acts">${x.revocada
             ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button>`
             : `<button class="btn secondary sm" data-show="${esc(x.id)}" type="button">Ver QR</button><button class="btn secondary sm danger" data-rev="${esc(x.id)}" type="button">Anular</button>`}</div>
         </li>`).join('')}</ul>
-        <p class="note">Al anular o reactivar, descarga de nuevo <code>invitaciones.json</code> y súbelo: la invitación deja de valer cuando ese móvil vuelve a abrir la app con conexión.</p>`
+        <p class="note">«Anular» solo lo apunta en este móvil. Deja de valer cuando subes el nuevo <code>invitaciones.json</code> a GitHub, GitHub Pages lo publica (unos minutos) y ese móvil vuelve a abrir la app con conexión.</p>`
         : '<p class="note">Todavía no has creado ninguna.</p>'}
     </div></section>`;
   }
@@ -351,7 +359,7 @@ function bindInvites() {
     const list = invGet(INV.ls.list) || [];
     const x = list.find((y) => y.id === id); if (!x) return;
     x.revocada = v; invSet(INV.ls.list, list);
-    toast(v ? 'Anulada. Descarga y sube invitaciones.json para que deje de valer.' : 'Reactivada. Descarga y sube invitaciones.json.', 6000);
+    toast(v ? 'Anulada en este móvil. Para que deje de valer, descarga invitaciones.json y súbelo a GitHub.' : 'Reactivada en este móvil. Descarga invitaciones.json y súbelo a GitHub.', 7000);
     renderInvites();
   };
   body.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.rev, true)));

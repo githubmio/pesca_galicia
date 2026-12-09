@@ -112,7 +112,7 @@ Sin servidor y sin Cloudflare: tú firmas invitaciones con una llave que solo es
 
 **Invitar:** **Nueva invitación** → nombre, apps (las dos, solo Pesca Galicia o solo Lo que hemos pescado) y caducidad → **Crear invitación**. Sale el código QR, el enlace y el botón **Compartir** (WhatsApp, correo…). Quien abre el enlace o escanea el QR entra directamente; también puede pegar el enlace en la pantalla de entrada. Con una invitación para las dos apps, Pesca Galicia le ofrece abrir la otra, y como están en el mismo dominio la reconoce sola.
 
-**Anular:** **Anular** junto a la invitación, **Descargar invitaciones.json** y súbelo otra vez. Deja de valer cuando ese móvil vuelve a abrir la app con conexión.
+**Anular:** **Anular** junto a la invitación solo lo apunta en tu móvil. Para que deje de valer: **Descargar invitaciones.json**, súbelo otra vez a GitHub y espera a que GitHub Pages lo publique (unos minutos). Vale en cuanto ese móvil vuelve a abrir la app con conexión. Mientras falte subirlo, la pantalla Invitaciones avisa de «cambios sin subir».
 
 **Tú** entras siempre desde el móvil donde están las llaves. En otro móvil tuyo: **Restaurar copia de las llaves**.
 
