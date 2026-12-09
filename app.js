@@ -1867,8 +1867,94 @@ function checkVersions() {
   }
 }
 
+/* ---------------------------------------------------------------------- */
+/* 12b. VERSIÓN Y ACTUALIZACIONES                                         */
+/* Lee la versión del index.html publicado en GitHub Pages (meta          */
+/* app-version) y, si es más nueva que la que se está ejecutando, avisa   */
+/* con un botón «Actualizar». Se comprueba al abrir, al volver a la app,  */
+/* al recuperar la cobertura y cada 30 minutos.                           */
+/* ---------------------------------------------------------------------- */
+const UPDATE = { everyMs: 30 * 60 * 1000, minGapMs: 60 * 1000, last: 0, remote: null, checkedAt: null, notified: null };
+
+/** true si la versión a es posterior a b ("15" > "14", "14.2" > "14.1") */
+function isNewerVersion(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (isNaN(x) || isNaN(y)) return String(a) !== String(b);
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+async function checkForUpdate(force = false) {
+  if (!navigator.onLine) { renderVersion(); return; }
+  if (!force && Date.now() - UPDATE.last < UPDATE.minGapMs) return;
+  UPDATE.last = Date.now();
+  try {
+    // Misma dirección siempre (sin parámetros) para no llenar la caché;
+    // el service worker la pide a la red antes que a la caché.
+    const r = await fetch('index.html', { cache: 'no-cache' });
+    if (!r.ok) return;
+    const m = (await r.text()).match(/<meta\s+name="app-version"\s+content="([^"]+)"/);
+    if (!m) return;
+    UPDATE.remote = m[1];
+    UPDATE.checkedAt = Date.now();
+  } catch (e) {
+    console.warn('[Pesca Galicia] No se pudo comprobar si hay versión nueva', e);
+  }
+  renderVersion();
+}
+
+function renderVersion() {
+  const el = $('#appVersion');
+  if (!el) return;
+  const remote = UPDATE.remote;
+  const newer = remote && isNewerVersion(remote, APP_VERSION);
+  if (newer) {
+    el.innerHTML = `<span>Versión ${esc(APP_VERSION)} · <b>hay una nueva: ${esc(remote)}</b></span>
+      <button id="btnUpdate" class="btn primary sm" type="button">Actualizar</button>`;
+    if (UPDATE.notified !== remote) { UPDATE.notified = remote; toast(`Hay una versión nueva de la app (${remote}). Pulsa «Actualizar» en el panel.`, 6000); }
+  } else {
+    const when = UPDATE.checkedAt ? new Date(UPDATE.checkedAt).toLocaleTimeString('es-ES', { timeZone: CONFIG.tz, hour: '2-digit', minute: '2-digit' }) : null;
+    el.innerHTML = `<span>Versión ${esc(APP_VERSION)}${when ? ` · al día (comprobado a las ${when})` : navigator.onLine ? '' : ' · sin conexión'}</span>`;
+  }
+}
+
+/** Instala la versión nueva: actualiza el service worker y recarga la app */
+async function applyUpdate() {
+  const b = $('#btnUpdate');
+  if (b) { b.disabled = true; b.textContent = 'Actualizando…'; }
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) {
+      await reg.update();
+      // Si se instala un service worker nuevo, esperar (máx. 5 s) a que tome el control
+      if (reg.installing || reg.waiting) {
+        await new Promise((res) => {
+          const t = setTimeout(res, 5000);
+          navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); res(); }, { once: true });
+        });
+      }
+    }
+  } catch (e) {
+    console.warn('[Pesca Galicia] Actualización del service worker', e);
+  }
+  location.reload();
+}
+
+function initUpdates() {
+  renderVersion();
+  on('#appVersion', 'click', (e) => { if (e.target.closest('#btnUpdate')) applyUpdate(); });
+  setTimeout(() => checkForUpdate(true), 2000);
+  setInterval(() => checkForUpdate(), UPDATE.everyMs);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+  window.addEventListener('online', () => checkForUpdate(true));
+}
+
 function init() {
   checkVersions();
+  initUpdates();
   initMap();
   initForm();
   renderSpots();

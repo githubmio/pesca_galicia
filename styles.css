@@ -481,3 +481,9 @@ button, select, input { font: inherit; color: inherit; }
 }
 .act-light { display: block; font-size: 13px; font-weight: 600; margin-top: 4px; }
 .act-light .act-badge { font-size: 12px; padding: 1px 7px; }
+
+/* Versión instalada y aviso de actualización */
+.app-ver { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--rock); }
+.app-ver b { color: var(--alert); }
+.app-ver .btn.sm { height: 40px; flex: none; }
+.app-ver:empty { display: none; }

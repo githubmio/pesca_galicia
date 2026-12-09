@@ -253,6 +253,14 @@ Cambia la misma versión en los seis sitios y sube la carpeta completa:
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 
+### Aviso de versión nueva
+
+El panel inferior muestra la versión instalada («Versión 14 · al día»). La app lee la versión del `index.html` publicado (la etiqueta `app-version`) al abrirse, al volver a ella, al recuperar la cobertura y cada 30 minutos. Si la publicada es mayor, avisa y muestra el botón **Actualizar**, que renueva el service worker y recarga la app: ya no hace falta cerrarla y abrirla dos veces.
+
+- Basta con subir la versión en los seis sitios de arriba; no hay que tocar nada más.
+- GitHub Pages puede tardar unos minutos (hasta ~10) en servir el fichero nuevo, así que el aviso puede llegar con ese retraso.
+- Los móviles que aún tengan la versión 13 no tienen este aviso: esa primera vez hay que cerrar y abrir la app dos veces.
+
 ## Aviso
 
 Herramienta orientativa. Para la seguridad en el mar consulta siempre los avisos oficiales de MeteoGalicia, AEMET y Salvamento Marítimo.
