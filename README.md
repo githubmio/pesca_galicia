@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 13)
+# Pesca Galicia — PWA (versión 14)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -9,6 +9,7 @@ pesca/
 ├── config.js           Configuración: ID de cliente de Google, URL de MeteoGalicia
 ├── config.example.js   Plantilla de config.js
 ├── lubina.js           Reglas y textos de pesca de lubina (umbrales editables)
+├── actividad.js        Calendario de actividad: nota hora a hora y mejores franjas (pesos editables)
 ├── app.js              Lógica principal: mapa, datos, cálculos, informe, PDF
 ├── sync.js             Exportar a Google Drive, historial sincronizado, análisis
 ├── sw.js               Service worker (modo sin conexión)
@@ -42,7 +43,7 @@ GitHub Pages gratuito necesita un repositorio **público**: cualquiera puede lee
 5. En uno o dos minutos la app estará en `https://TU_USUARIO.github.io/pesca-galicia/`.
 6. En cada Android: abre esa dirección en Chrome, menú ⋮ → **Instalar aplicación**.
 
-Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los cinco sitios del apartado 8.
+Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los seis sitios del apartado 8.
 
 ### Quitar la app de Netlify
 
@@ -51,6 +52,29 @@ Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los 
 3. En cada móvil, desinstala la app antigua (mantén pulsado el icono → Desinstalar).
 
 La dirección nueva es otro sitio para el navegador: **los pesqueros guardados no pasan solos** de una dirección a otra. Apúntalos antes de desinstalar y guárdalos otra vez en la nueva. El historial de previsiones sí vuelve solo al pulsar **Sincronizar**, porque está en Google Drive.
+
+## 2b. Calendario de actividad (versión 14)
+
+Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del **día elegido y del día siguiente** y da:
+
+- La **mejor franja de 2 horas** de cada día (y hasta dos más), con su nivel: Muy alta (≥80), Alta (68–79), Media (55–67), Baja (40–54), Muy baja (<40).
+- Si la mejor franja es de noche, también la **mejor con luz**.
+- La mejor franja **dentro de tu horario** (Desde–Hasta).
+- **Por qué un día es mejor que el otro**, factor a factor.
+- Tabla hora a hora (actividad, marea ▲▼≈, ola, viento, luz, periodos solunares ●○) y, en cada franja, qué factores la favorecen (✓) o la penalizan (✗).
+
+| Factor | Peso | Qué puntúa |
+|---|---|---|
+| Marea | 30 % | Movimiento del agua (curva entre extremos × coeficiente) y fase: primeras horas de llenante, repuntes. Con poca mar premia de 2 h antes de la bajamar a 2 h después de la pleamar; con mucha mar castiga la bajamar |
+| Oleaje | 20 % | Ideal 0,8–1,8 m y periodo 5–9 s (los rangos de `lubina.js`) |
+| Luz | 20 % | Alba y ocaso al máximo; noche buena; pleno día bajo (algo mejor si está cubierto) |
+| Presión | 12 % | Escenario de `lubina.js` en las 6 h previas a cada hora: bajando es lo mejor, subiendo rápido lo peor |
+| Viento | 10 % | Brisa de mar de 15–28 km/h lo mejor; de tierra alisa; >38 km/h o rachas ≥60 malo. Avisa de roladas |
+| Solunar | 8 % | Periodos mayores (tránsitos lunares) y menores (salida y puesta), más fuertes con luna nueva o llena |
+
+La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
+
+Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
 
 ## 3. Configurar Google Drive (para "Exportar previsiones")
 
@@ -154,7 +178,7 @@ Un fichero por previsión exportada, en la carpeta "Datos app pesca en Galicia":
   "schemaVersion": 1,
   "exportId": "uuid",                        // identificador único
   "exportedAt": "2026-12-06T09:40:00.000Z",  // UTC
-  "app": { "nombre": "Pesca Galicia", "version": "13" },
+  "app": { "nombre": "Pesca Galicia", "version": "14" },
   "consulta": {
     "lat": 42.5, "lon": -8.95, "fecha": "2026-12-07", "desde": 8, "hasta": 14,
     "zonaHoraria": "Europe/Madrid", "pesquero": "Nombre o null",
@@ -178,6 +202,16 @@ Un fichero por previsión exportada, en la carpeta "Datos app pesca en Galicia":
     "mareas":     { "puerto", "fuente", "referenciaAlturas", "correccionMin", "avisoMeteoGalicia", "tendenciaAlInicio", "extremos": [ { "tipo": "pleamar|bajamar", "fecha", "hora", "alturaM", "coeficiente", "coeficienteEstimado", "enHorario" } ] },
     "astro":      { "faseLunar", "iluminacionPct", "actividadLunar", "amanecer", "atardecer", "primeraLuz", "ultimaLuz", "salidaLuna", "puestaLuna", "periodosSolunares": [] },
     "isobaras":   { "hora", "presionPuntoHpa", "minGaliciaHpa", "maxGaliciaHpa" },
+    "actividad": {
+      "pesos": { "marea": 0.3, "oleaje": 0.2, "luz": 0.2, "presion": 0.12, "viento": 0.1, "solunar": 0.08 },
+      "dias": [  // [0] = día consultado, [1] = día siguiente
+        { "fecha", "disponible", "puntuacionDia", "nivelDia",
+          "franjas": [ { "desde": "08:00", "hasta": "10:00", "puntuacion": 76, "nivel": "Alta" } ],
+          "mejorConLuz": null, "mejorEnHorario": { },
+          "horas": [ { "hora": "08:00", "puntuacion", "nivel", "peligro",
+                       "factores": { "marea": { "nota": 0-100, "texto" }, "oleaje", "luz", "presion", "viento", "solunar" } } ] }
+      ]
+    },
     "profundidadM": 6.4,
     "oleajeOrigen": { "puntoDesplazadoKm", "distanciaCeldaKm", "celda" },
     "avisos": []
@@ -200,6 +234,7 @@ Para la otra app:
 | Tabla hora a hora, mar de fondo, temperatura del agua | Open-Meteo Forecast + Marine |
 | Mareas | MeteoGalicia API v5 (con clave) o nivel del mar de Open-Meteo Marine en el puerto patrón, con corrección de hora |
 | Lubina | Reglas de `lubina.js` sobre los datos anteriores |
+| Calendario de actividad | `actividad.js` sobre los datos anteriores (más una descarga del día siguiente) y SunCalc |
 | Luna y sol | SunCalc, en el propio móvil |
 | Batimetría | EMODnet Bathymetry |
 | Isobaras | Malla de 88 puntos de Open-Meteo, trazadas en el móvil |
@@ -207,13 +242,14 @@ Para la otra app:
 
 ## 8. Actualizar la versión
 
-Cambia la misma versión en los cinco sitios y sube la carpeta completa:
+Cambia la misma versión en los seis sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="13">` y el texto "Versión de la app: 13"
+- `index.html`: `<meta name="app-version" content="14">` y el texto "Versión de la app: 14"
 - `app.js`: `APP_VERSION`
 - `lubina.js`: `version`
+- `actividad.js`: `ACTIVIDAD.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v13'`
+- `sw.js`: `VERSION = 'pg-v14'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

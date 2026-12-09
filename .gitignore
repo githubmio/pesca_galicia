@@ -8,6 +8,7 @@
 *.pdf
 *.odt
 documentacion/
+config.js
 
 # Archivos del sistema
 .DS_Store

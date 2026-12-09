@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0E2A3F">
-  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version y PG_SYNC.version -->
-  <meta name="app-version" content="13">
+  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version, ACTIVIDAD.version y PG_SYNC.version -->
+  <meta name="app-version" content="14">
   <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
   <title>Pesca Galicia</title>
 
@@ -148,7 +148,7 @@
         <button id="btnDriveConnect" class="btn secondary" type="button">Conectar</button>
         <button id="btnDriveOff" class="btn secondary" type="button">Desconectar</button>
       </div>
-      <p class="hint app-version">Versión de la app: 13</p>
+      <p class="hint app-version">Versión de la app: 14</p>
       <div class="actions">
         <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
         <button id="btnSaveSettings" value="ok" class="btn primary" type="submit">Guardar ajustes</button>
@@ -163,6 +163,8 @@
   <!-- Reglas y textos de pesca de lubina (editable) -->
   <script src="lubina.js"></script>
   <script src="app.js"></script>
+  <!-- Calendario de actividad: puntuación hora a hora y mejores franjas (editable) -->
+  <script src="actividad.js"></script>
   <!-- Exportar previsiones a Google Drive, historial y análisis -->
   <script src="sync.js"></script>
 </body>

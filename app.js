@@ -54,7 +54,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 
 const LS = {
   spots: 'pg.spots',
@@ -651,39 +651,50 @@ async function fetchIsobarGrid(date) {
   };
 }
 
+/** Mareas de un día: MeteoGalicia si hay clave (y si falla, el puerto patrón), si no Open-Meteo */
+async function fetchTides(lat, lon, date, s, port) {
+  const useMG = !!s.key;
+  let mgError = useMG ? null : 'sin API Key de MeteoGalicia en este móvil';
+  if (useMG) {
+    try {
+      return await fetchMGTides(lat, lon, date, s);
+    } catch (e) {
+      // Punto demasiado lejos de la costa: se prueba con el puerto patrón
+      if (e.code === '217') {
+        try { return await fetchMGTides(port.lat, port.lon, date, s); } catch (e2) { mgError = e2.message; }
+      } else {
+        mgError = e.message;
+      }
+      console.warn('[Pesca Galicia] Mareas de MeteoGalicia:', mgError);
+    }
+  }
+  const om = await fetchOMTides(port, date, s.tideOffsetMin);
+  om.mgError = mgError;
+  om.mgTried = useMG;
+  return om;
+}
+
 /** Descarga todo en paralelo. Solo la previsión general es imprescindible. */
 async function fetchAll(q) {
   const s = getSettings();
   const port = nearestPort(q.lat, q.lon);
   const useMG = !!s.key;
 
+  const marineP = findMarinePoint(q.lat, q.lon, q.date);
+  // Calendario de actividad (actividad.js): datos del día elegido y del siguiente
+  const activityP = typeof fetchActivityData === 'function'
+    ? fetchActivityData(q, marineP.catch(() => null), port, s).catch((e) => { console.warn('[Pesca Galicia] Actividad:', e); return null; })
+    : Promise.resolve(null);
+
   const [fc, marine, mgFc, tides, pressure, isobars] = await Promise.allSettled([
     fetchForecast(q.lat, q.lon, q.date),
-    findMarinePoint(q.lat, q.lon, q.date),
+    marineP,
     useMG ? fetchMGForecast(q.lat, q.lon, q.date, s) : Promise.reject(new Error('sin clave')),
-    (async () => {
-      let mgError = useMG ? null : 'sin API Key de MeteoGalicia en este móvil';
-      if (useMG) {
-        try {
-          return await fetchMGTides(q.lat, q.lon, q.date, s);
-        } catch (e) {
-          // Punto demasiado lejos de la costa: se prueba con el puerto patrón
-          if (e.code === '217') {
-            try { return await fetchMGTides(port.lat, port.lon, q.date, s); } catch (e2) { mgError = e2.message; }
-          } else {
-            mgError = e.message;
-          }
-          console.warn('[Pesca Galicia] Mareas de MeteoGalicia:', mgError);
-        }
-      }
-      const om = await fetchOMTides(port, q.date, s.tideOffsetMin);
-      om.mgError = mgError;
-      om.mgTried = useMG;
-      return om;
-    })(),
+    fetchTides(q.lat, q.lon, q.date, s, port),
     fetchPressureSeries(q.lat, q.lon, q.date),
     fetchIsobarGrid(q.date),
   ]);
+  const activity = await activityP;
 
   if (fc.status === 'rejected') throw fc.reason;  // sin previsión no hay consulta útil
 
@@ -709,6 +720,7 @@ async function fetchAll(q) {
     })() : null,
     pressure: pressure.status === 'fulfilled' ? pressure.value : null,
     isobars: isobars.status === 'fulfilled' ? isobars.value : null,
+    activity,
     warnings,
   };
 }
@@ -899,6 +911,7 @@ function render(q, d, fromCache) {
   const blocks = [
     ['Zona seleccionada', () => blockMap(q, d)],
     ['Resumen del día', () => blockA(q, d)],
+    ['Calendario de actividad', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
     ['Lubina', () => blockLubina(q, d)],
     ['Viento y oleaje', () => blockB(q, d)],
     ['Mar de fondo', () => blockSwell(q, d)],
@@ -1818,6 +1831,8 @@ function exportPdf() {
     'Fuentes: Open-Meteo, MeteoGalicia, EMODnet Bathymetry, Esri, SunCalc. Información orientativa: consulta siempre los avisos oficiales.';
   window.addEventListener('afterprint', () => { document.title = prevTitle; refreshMapsForPrint(); }, { once: true });
   refreshMapsForPrint();
+  // El PDF lleva toda la información: también la explicación del calendario de actividad
+  document.querySelectorAll('.act-how').forEach((el) => { el.open = true; });
   // Pequeña espera para que los mapas carguen las teselas del nuevo tamaño
   toast('Preparando el PDF… elige “Guardar como PDF”.', 2500);
   setTimeout(() => window.print(), 700);
@@ -1838,7 +1853,10 @@ function checkVersions() {
   const htmlV = document.querySelector('meta[name="app-version"]')?.content || '?';
   const lubV = typeof LUBINA !== 'undefined' ? (LUBINA.version || '?') : null;
   const syncV = typeof PG_SYNC !== 'undefined' ? (PG_SYNC.version || '?') : null;
+  const actV = typeof ACTIVIDAD !== 'undefined' ? (ACTIVIDAD.version || '?') : null;
   const problems = [];
+  if (actV === null) problems.push('falta actividad.js');
+  else if (actV !== APP_VERSION) problems.push(`actividad.js es de la versión ${actV}`);
   if (syncV === null) problems.push('falta sync.js');
   else if (syncV !== APP_VERSION) problems.push(`sync.js es de la versión ${syncV}`);
   if (lubV === null) problems.push('falta lubina.js');

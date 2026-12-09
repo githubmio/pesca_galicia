@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '13' };
+const PG_SYNC = { version: '14' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -235,6 +235,10 @@ function buildExport(q, d, extra = {}) {
       mareas,
       astro,
       isobaras,
+      actividad: (() => {
+        if (typeof activityExport !== 'function') return null;
+        try { return activityExport(q, d); } catch (e) { console.warn('[Pesca Galicia] Actividad en el JSON:', e); return null; }
+      })(),
       profundidadM: extra.depth ?? null,
       oleajeOrigen: d.marine ? {
         puntoDesplazadoKm: d.marine.shiftedKm ?? null, distanciaCeldaKm: rnd(d.marine.cellDistKm),
@@ -663,6 +667,7 @@ function cardHtml(rec) {
     lub.agua ? `Agua ${fmtNum(lub.agua.mediaC, 1)} °C` : null,
     lub.presion ? `Presión ${fmtNum(lub.presion.inicioHpa)} hPa` : null,
     coefMax != null ? `Coef. ${coefMax}` : null,
+    (() => { const f = R.actividad?.dias?.[0]?.franjas?.[0]; return f ? `Mejor ${f.desde}–${f.hasta} (${f.puntuacion})` : null; })(),
   ].filter(Boolean);
   const checked = an.selected.has(rec.exportId) ? 'checked' : '';
   const full = !checked && an.selected.size >= MAX_COMPARE ? 'disabled' : '';
@@ -776,6 +781,9 @@ const CMP_ROWS = [
   ['Luna', (j) => (j.resumen.astro ? `${j.resumen.astro.faseLunar} (${j.resumen.astro.iluminacionPct} %)` : null)],
   ['Amanecer / atardecer', (j) => (j.resumen.astro ? `${j.resumen.astro.amanecer} / ${j.resumen.astro.atardecer}` : null)],
   ['Profundidad m', (j) => j.resumen.profundidadM, 1],
+  ['Actividad del día (0–100)', (j) => j.resumen.actividad?.dias?.[0]?.puntuacionDia, 0],
+  ['Mejor franja', (j) => { const f = j.resumen.actividad?.dias?.[0]?.franjas?.[0]; return f ? `${f.desde}–${f.hasta} (${f.puntuacion}, ${f.nivel})` : null; }],
+  ['Mejor franja del día siguiente', (j) => { const f = j.resumen.actividad?.dias?.[1]?.franjas?.[0]; return f ? `${f.desde}–${f.hasta} (${f.puntuacion}, ${f.nivel})` : null; }],
 ];
 
 function compareHtml(sel) {
