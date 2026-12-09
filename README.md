@@ -11,6 +11,9 @@ pesca/
 ├── lubina.js           Reglas y textos de pesca de lubina (umbrales editables)
 ├── actividad.js        Calendario de actividad: nota hora a hora y mejores franjas (pesos editables)
 ├── capturas.js         Conclusiones: cruza la previsión con las capturas de «Lo que hemos pescado»
+├── invitaciones.js     Acceso solo por invitación (enlace o QR firmados)
+├── qrcode.js           Generador de códigos QR (Kazuhiko Arase, licencia MIT)
+├── invitaciones.json   (lo creas tú desde la app) llave pública y anuladas
 ├── app.js              Lógica principal: mapa, datos, cálculos, informe, PDF
 ├── sync.js             Exportar a Google Drive, historial sincronizado, análisis
 ├── sw.js               Service worker (modo sin conexión)
@@ -44,7 +47,7 @@ GitHub Pages gratuito necesita un repositorio **público**: cualquiera puede lee
 5. En uno o dos minutos la app estará en `https://TU_USUARIO.github.io/pesca-galicia/`.
 6. En cada Android: abre esa dirección en Chrome, menú ⋮ → **Instalar aplicación**.
 
-Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los siete sitios del apartado 8.
+Para actualizar: en el repositorio, **Add file → Upload files**, arrastra los ficheros cambiados y **Commit changes**. Antes, sube la versión en los ocho sitios del apartado 8.
 
 ### Quitar la app de Netlify
 
@@ -96,6 +99,24 @@ Botón **Conclusiones: previsión + capturas** del panel inferior. Cruza las jor
    - Se puede filtrar por especie.
 
 Para que las conclusiones valgan, apuntad también las **salidas sin capturas** y la hora de inicio y fin.
+
+## 2d. Invitaciones: quién puede usar las apps (versión 14)
+
+Sin servidor y sin Cloudflare: tú firmas invitaciones con una llave que solo está en tu móvil, y las apps comprueban la firma.
+
+**Activarlas (una vez):**
+1. Engranaje → **Invitaciones** → **Crear mis llaves**.
+2. **Copia de las llaves**: guarda el fichero fuera del móvil (tu Drive, por ejemplo). Si lo pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se lo envíes a nadie.
+3. Escribe la dirección de «Lo que hemos pescado».
+4. **Descargar invitaciones.json** y súbelo a la raíz de este repositorio. Desde ese momento las dos apps piden invitación. Mientras no lo subas, siguen abiertas.
+
+**Invitar:** **Nueva invitación** → nombre, apps (las dos, solo Pesca Galicia o solo Lo que hemos pescado) y caducidad → **Crear invitación**. Sale el código QR, el enlace y el botón **Compartir** (WhatsApp, correo…). Quien abre el enlace o escanea el QR entra directamente; también puede pegar el enlace en la pantalla de entrada. Con una invitación para las dos apps, Pesca Galicia le ofrece abrir la otra, y como están en el mismo dominio la reconoce sola.
+
+**Anular:** **Anular** junto a la invitación, **Descargar invitaciones.json** y súbelo otra vez. Deja de valer cuando ese móvil vuelve a abrir la app con conexión.
+
+**Tú** entras siempre desde el móvil donde están las llaves. En otro móvil tuyo: **Restaurar copia de las llaves**.
+
+**Límite:** la comprobación se hace en el móvil y el código es público. Nadie puede fabricar una invitación sin tu llave, pero alguien con conocimientos podría copiar el código y quitar la comprobación. Esa copia, en otra dirección, no tendría Google Drive ni el proxy de MeteoGalicia, que solo aceptan `githubmio.github.io`.
 
 ## 3. Configurar Google Drive (para "Exportar previsiones")
 
@@ -264,13 +285,14 @@ Para la otra app:
 
 ## 8. Actualizar la versión
 
-Cambia la misma versión en los siete sitios y sube la carpeta completa:
+Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
 - `index.html`: `<meta name="app-version" content="14">` y el texto "Versión de la app: 14"
 - `app.js`: `APP_VERSION`
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
+- `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
 - `sw.js`: `VERSION = 'pg-v14'`
 
@@ -280,7 +302,7 @@ Si se mezclan versiones, la app lo avisa al abrirse.
 
 El panel inferior muestra la versión instalada («Versión 14 · al día»). La app lee la versión del `index.html` publicado (la etiqueta `app-version`) al abrirse, al volver a ella, al recuperar la cobertura y cada 30 minutos. Si la publicada es mayor, avisa y muestra el botón **Actualizar**, que renueva el service worker y recarga la app: ya no hace falta cerrarla y abrirla dos veces.
 
-- Basta con subir la versión en los siete sitios de arriba; no hay que tocar nada más.
+- Basta con subir la versión en los ocho sitios de arriba; no hay que tocar nada más.
 - GitHub Pages puede tardar unos minutos (hasta ~10) en servir el fichero nuevo, así que el aviso puede llegar con ese retraso.
 - Los móviles que aún tengan la versión 13 no tienen este aviso: esa primera vez hay que cerrar y abrir la app dos veces.
 

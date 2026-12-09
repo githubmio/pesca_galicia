@@ -1,0 +1,375 @@
+/* =========================================================================
+   Pesca Galicia — invitaciones.js
+   -------------------------------------------------------------------------
+   Acceso solo por invitación, sin servidor:
+
+   · El dueño crea un par de llaves (ECDSA P-256) en su móvil. La llave
+     privada NO sale de su móvil; la pública va en invitaciones.json, en
+     el repositorio, junto con la lista de invitaciones revocadas.
+   · Cada invitación es un texto firmado con la llave privada: nombre,
+     apps (Pesca Galicia, Lo que hemos pescado o ambas) y caducidad. Se
+     comparte como enlace (…/#inv=CÓDIGO), código QR o código para pegar.
+   · La app comprueba la firma con la llave pública (WebCrypto, también sin
+     conexión) y consulta la lista de revocadas cuando hay red.
+   · Mientras no exista invitaciones.json con clave pública, la app sigue
+     abierta para todos, como antes.
+
+   Límite: es una comprobación en el móvil. Nadie puede fabricar una
+   invitación sin la llave privada, pero alguien con conocimientos podría
+   copiar el código público y quitar la comprobación. Esa copia, en otra
+   dirección, no podría usar Google Drive ni el proxy de MeteoGalicia,
+   que solo aceptan la dirección de GitHub Pages.
+   ========================================================================= */
+'use strict';
+
+const INV = {
+  version: '14',
+  file: './invitaciones.json',
+  ls: {
+    token: 'pg.invite',        // invitación activada en este móvil
+    pub: 'pg.invPub',          // última llave pública conocida (para funcionar sin red)
+    revoked: 'pg.invRevoked',  // última lista de revocadas conocida
+    admin: 'pg.invAdmin',      // llaves del dueño (solo en su móvil)
+    list: 'pg.invList',        // invitaciones creadas por el dueño
+    lqUrl: 'pg.invLqUrl',      // dirección de «Lo que hemos pescado»
+  },
+  apps: { pg: 'Pesca Galicia', lq: 'Lo que hemos pescado', ambas: 'Las dos apps' },
+};
+
+/* ---------- utilidades ---------- */
+const invGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const invSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const utf8 = (s) => new TextEncoder().encode(s);
+const ALG = { name: 'ECDSA', namedCurve: 'P-256' };
+const SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+const todayYMD = () => (typeof madridToday === 'function' ? madridToday() : new Date().toISOString().slice(0, 10));
+
+/** Saca el código de un enlace, de un texto pegado o del propio código */
+function extractToken(text) {
+  const s = String(text || '').trim();
+  const m = s.match(/[#&?]inv=([A-Za-z0-9_\-.]+)/);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(s) ? s : null;
+}
+
+/** Comprueba una invitación. Devuelve { ok, data } o { ok:false, why } */
+async function verifyInvite(token, pubJwk, revoked = [], app = 'pg') {
+  try {
+    const [p, sig] = token.split('.');
+    const key = await crypto.subtle.importKey('jwk', pubJwk, ALG, false, ['verify']);
+    if (!await crypto.subtle.verify(SIGN, key, unb64u(sig), utf8(p))) return { ok: false, why: 'Esta invitación no es válida.' };
+    const data = JSON.parse(new TextDecoder().decode(unb64u(p)));
+    if (data.a !== 'ambas' && data.a !== app) return { ok: false, why: `Esta invitación es solo para ${INV.apps[data.a] || 'otra app'}.` };
+    if (revoked.includes(data.id)) return { ok: false, why: 'Esta invitación se ha anulado. Pide otra a quien te la envió.' };
+    if (data.x && data.x < todayYMD()) return { ok: false, why: `Esta invitación caducó el ${data.x.split('-').reverse().join('/')}.` };
+    return { ok: true, data };
+  } catch {
+    return { ok: false, why: 'El código de invitación está incompleto o mal copiado.' };
+  }
+}
+
+/** invitaciones.json del repositorio (con copia para funcionar sin red) */
+async function loadInviteConfig() {
+  try {
+    const r = await fetch(INV.file, { cache: 'no-cache' });
+    if (r.status === 404) return { pub: null, revoked: [], online: true };
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    invSet(INV.ls.pub, j.clavePublica || null);
+    invSet(INV.ls.revoked, j.revocadas || []);
+    return { pub: j.clavePublica || null, revoked: j.revocadas || [], online: true };
+  } catch {
+    return { pub: invGet(INV.ls.pub), revoked: invGet(INV.ls.revoked) || [], online: false };
+  }
+}
+
+/* ---------- puerta de entrada ---------- */
+const inv = { state: 'pending', data: null };
+
+async function checkAccess() {
+  // Invitación que llega en el enlace: se guarda y se quita de la barra de direcciones
+  const fromUrl = extractToken(location.hash);
+  if (fromUrl) {
+    invSet(INV.ls.token, fromUrl);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  const cfg = await loadInviteConfig();
+  const admin = invGet(INV.ls.admin);
+  if (!cfg.pub) { inv.state = 'open'; return hideGate(); }                       // sin configurar: abierta
+  if (admin && JSON.stringify(admin.pub) === JSON.stringify(cfg.pub)) { inv.state = 'owner'; return hideGate(); }
+  const token = invGet(INV.ls.token);
+  if (!token) return showGate();
+  const res = await verifyInvite(token, cfg.pub, cfg.revoked, 'pg');
+  if (!res.ok) { invSet(INV.ls.token, null); return showGate(res.why); }
+  inv.state = 'guest'; inv.data = res.data;
+  hideGate();
+  if (fromUrl) welcome(res.data, token);
+}
+
+function showGate(msg = '') {
+  inv.state = 'locked';
+  let g = document.getElementById('invGate');
+  if (!g) {
+    g = document.createElement('div');
+    g.id = 'invGate';
+    g.className = 'inv-gate';
+    g.setAttribute('role', 'dialog');
+    g.setAttribute('aria-modal', 'true');
+    g.innerHTML = `<div class="inv-card">
+      <img src="icon-192.png" alt="" width="72" height="72">
+      <h1>Pesca Galicia es privada</h1>
+      <p>Para usarla necesitas una invitación. Abre el enlace o escanea el código QR que te enviaron, o pega aquí el código.</p>
+      <textarea id="invCode" rows="3" placeholder="Pega aquí el enlace o el código" aria-label="Enlace o código de invitación"></textarea>
+      <p id="invMsg" class="inv-msg" aria-live="polite"></p>
+      <button id="invGo" class="btn primary full" type="button">Entrar</button>
+    </div>`;
+    document.body.appendChild(g);
+    g.querySelector('#invGo').addEventListener('click', async () => {
+      const t = extractToken(g.querySelector('#invCode').value);
+      if (!t) { g.querySelector('#invMsg').textContent = 'Eso no parece un enlace ni un código de invitación.'; return; }
+      invSet(INV.ls.token, t);
+      await checkAccess();
+      if (inv.state === 'guest') welcome(inv.data, t);
+    });
+  }
+  g.querySelector('#invMsg').textContent = msg;
+  g.hidden = false;
+}
+function hideGate() { const g = document.getElementById('invGate'); if (g) g.hidden = true; }
+
+function welcome(data, token) {
+  const lq = data.a === 'ambas' && data.l;
+  toast(`Bienvenido${data.n ? `, ${data.n}` : ''}. Ya puedes usar Pesca Galicia.`, 5000);
+  if (lq) {
+    const el = document.createElement('div');
+    el.className = 'inv-also';
+    el.innerHTML = `<span>Tu invitación también vale para «Lo que hemos pescado».</span>
+      <a class="btn primary sm" href="${esc(data.l)}#inv=${token}" target="_blank" rel="noopener">Abrirla</a>
+      <button class="btn secondary sm" type="button" aria-label="Cerrar">✕</button>`;
+    el.querySelector('button').onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
+}
+
+/* ---------- pantalla del dueño: crear y revocar invitaciones ---------- */
+async function createKeys() {
+  const kp = await crypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
+  const priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  const pub = await crypto.subtle.exportKey('jwk', kp.publicKey);
+  invSet(INV.ls.admin, { priv, pub, created: new Date().toISOString() });
+  invSet(INV.ls.list, []);
+}
+
+async function signInvite(data) {
+  const admin = invGet(INV.ls.admin);
+  const key = await crypto.subtle.importKey('jwk', admin.priv, ALG, false, ['sign']);
+  const p = b64u(utf8(JSON.stringify(data)));
+  const sig = await crypto.subtle.sign(SIGN, key, utf8(p));
+  return `${p}.${b64u(sig)}`;
+}
+
+const pgUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
+function inviteLink(rec) {
+  const base = rec.a === 'lq' ? (invGet(INV.ls.lqUrl) || '') : pgUrl();
+  return `${base}#inv=${rec.token}`;
+}
+
+function configJson() {
+  const admin = invGet(INV.ls.admin);
+  const list = invGet(INV.ls.list) || [];
+  return JSON.stringify({
+    _leeme: 'Fichero de invitaciones de Pesca Galicia y Lo que hemos pescado. Lo genera la app (Ajustes → Invitaciones). Súbelo a la raíz del repositorio de Pesca Galicia sin cambiarlo.',
+    version: 1,
+    actualizado: new Date().toISOString(),
+    clavePublica: admin.pub,
+    revocadas: list.filter((x) => x.revocada).map((x) => x.id),
+  }, null, 2);
+}
+
+function download(name, text, type = 'application/json') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'qrcode.js';
+    s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el generador de QR'));
+    document.head.appendChild(s);
+  });
+}
+async function qrSvg(text) {
+  await loadQrLib();
+  const q = window.qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
+
+async function renderInvites() {
+  const body = $('#invBody');
+  const admin = invGet(INV.ls.admin);
+  const cfg = await loadInviteConfig();
+  const published = admin && cfg.pub && JSON.stringify(cfg.pub) === JSON.stringify(admin.pub);
+  const list = invGet(INV.ls.list) || [];
+  const lqUrl = invGet(INV.ls.lqUrl) || '';
+
+  if (!admin) {
+    body.innerHTML = `<section class="block"><h2>Invitaciones</h2><div class="block-inner">
+      <p style="margin-top:0">Ahora mismo cualquiera con la dirección puede usar las apps. Con invitaciones, solo podrá quien reciba un enlace o un código QR tuyo.</p>
+      <ol class="inv-steps">
+        <li>Crea tus llaves en este móvil (solo una vez). La privada se queda aquí: con ella firmas las invitaciones.</li>
+        <li>Descarga <code>invitaciones.json</code> y súbelo al repositorio de Pesca Galicia. Desde ese momento las apps piden invitación.</li>
+        <li>Crea una invitación para cada persona y envíale el enlace o el QR.</li>
+      </ol>
+      ${cfg.pub ? '<p class="note warn">El repositorio ya tiene unas llaves que no están en este móvil. Si las creaste en otro móvil, usa «Restaurar copia de las llaves».</p>' : ''}
+      <div class="actions"><button id="invKeys" class="btn primary" type="button">Crear mis llaves</button>
+        <label class="btn secondary cc-file">Restaurar copia de las llaves<input id="invRestore" type="file" accept=".json" hidden></label></div>
+    </div></section>`;
+  } else {
+    body.innerHTML = `
+    <section class="block"><h2>Estado <span class="src">${published ? 'activadas' : 'sin publicar'}</span></h2><div class="block-inner">
+      ${published
+        ? '<p class="ok-text" style="margin-top:0">Las invitaciones están activas: las apps piden invitación a quien no la tenga. Tú entras siempre desde este móvil.</p>'
+        : `<p class="warn-text" style="margin-top:0">Falta subir <code>invitaciones.json</code> al repositorio de Pesca Galicia. Hasta entonces las apps siguen abiertas para todos.</p>`}
+      <div class="actions"><button id="invJson" class="btn ${published ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>
+        <button id="invBackup" class="btn secondary" type="button">Copia de las llaves</button></div>
+      <p class="note">Tú entras siempre en las dos apps desde este móvil. En otro móvil tuyo, usa «Restaurar copia de las llaves» o créate una invitación.</p>
+      <p class="note">Guarda la copia de las llaves fuera del móvil (por ejemplo, en tu Drive). Si la pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se la envíes a nadie: con ella se pueden crear invitaciones.</p>
+      <label class="field"><span>Dirección de «Lo que hemos pescado» (para las invitaciones de las dos apps)</span>
+        <input id="invLqUrl" type="url" value="${esc(lqUrl)}" placeholder="https://githubmio.github.io/…/"></label>
+    </div></section>
+    <section class="block"><h2>Nueva invitación</h2><div class="block-inner">
+      <label class="field"><span>Para quién</span><input id="invName" type="text" maxlength="40" placeholder="Nombre"></label>
+      <div class="row">
+        <label class="field"><span>Apps</span><select id="invApp">
+          <option value="ambas">Las dos apps</option><option value="pg">Solo Pesca Galicia</option><option value="lq">Solo Lo que hemos pescado</option></select></label>
+        <label class="field"><span>Caduca</span><select id="invExp">
+          <option value="">Nunca</option><option value="1">En 1 día</option><option value="7">En 1 semana</option><option value="30">En 1 mes</option><option value="365">En 1 año</option></select></label>
+      </div>
+      <button id="invNew" class="btn primary full" type="button">Crear invitación</button>
+      <div id="invOut"></div>
+    </div></section>
+    <section class="block"><h2>Invitaciones creadas <span class="src">${list.filter((x) => !x.revocada).length} activas</span></h2><div class="block-inner">
+      ${list.length ? `<ul class="inv-list">${list.slice().reverse().map((x) => `
+        <li class="${x.revocada ? 'is-rev' : ''}">
+          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.x ? ` · caduca ${esc(x.x)}` : ''}${x.revocada ? ' · <b>anulada</b>' : ''}</small></div>
+          <div class="inv-acts">${x.revocada
+            ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button>`
+            : `<button class="btn secondary sm" data-show="${esc(x.id)}" type="button">Ver QR</button><button class="btn secondary sm danger" data-rev="${esc(x.id)}" type="button">Anular</button>`}</div>
+        </li>`).join('')}</ul>
+        <p class="note">Al anular o reactivar, descarga de nuevo <code>invitaciones.json</code> y súbelo: la invitación deja de valer cuando ese móvil vuelve a abrir la app con conexión.</p>`
+        : '<p class="note">Todavía no has creado ninguna.</p>'}
+    </div></section>`;
+  }
+  bindInvites();
+}
+
+async function showInvite(rec) {
+  const out = $('#invOut') || $('#invBody');
+  const link = inviteLink(rec);
+  const missingLq = rec.a === 'lq' && !invGet(INV.ls.lqUrl);
+  out.innerHTML = `<div class="inv-show">
+    <p><b>Invitación para ${esc(rec.n || 'sin nombre')}</b> · ${esc(INV.apps[rec.a])}${rec.x ? ` · caduca el ${esc(rec.x)}` : ''}</p>
+    ${missingLq ? '<p class="note warn">Pon arriba la dirección de «Lo que hemos pescado» para que el enlace funcione.</p>' : ''}
+    <div class="inv-qr">${await qrSvg(link)}</div>
+    <textarea readonly rows="3" aria-label="Enlace de invitación">${esc(link)}</textarea>
+    <div class="actions"><button class="btn primary" data-share type="button">Compartir</button><button class="btn secondary" data-copy type="button">Copiar enlace</button></div>
+    ${rec.a === 'ambas' ? '<p class="note">Con este enlace entra en Pesca Galicia; desde allí la app le ofrece abrir «Lo que hemos pescado» con la misma invitación.</p>' : ''}
+  </div>`;
+  out.querySelector('[data-copy]').onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Enlace copiado'); }
+    catch { out.querySelector('textarea').select(); toast('Selecciónalo y cópialo'); }
+  };
+  out.querySelector('[data-share]').onclick = async () => {
+    const text = `Te invito a ${INV.apps[rec.a] === 'Las dos apps' ? 'Pesca Galicia y Lo que hemos pescado' : INV.apps[rec.a]}. Abre este enlace en Chrome:`;
+    if (navigator.share) { try { await navigator.share({ title: 'Invitación', text, url: link }); } catch { /* cancelado */ } }
+    else { try { await navigator.clipboard.writeText(`${text} ${link}`); toast('Mensaje copiado'); } catch { toast('Copia el enlace a mano'); } }
+  };
+  out.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function bindInvites() {
+  const body = $('#invBody');
+  body.querySelector('#invKeys')?.addEventListener('click', async () => {
+    try { await createKeys(); toast('Llaves creadas. Ahora descarga invitaciones.json y guarda la copia de las llaves.'); renderInvites(); }
+    catch (e) { toast(`No se pudieron crear las llaves: ${e.message}`); }
+  });
+  body.querySelector('#invRestore')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const j = JSON.parse(r.result);
+        if (!j.priv?.d || !j.pub?.x) throw new Error();
+        invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created });
+        invSet(INV.ls.list, j.lista || []);
+        if (j.lqUrl) invSet(INV.ls.lqUrl, j.lqUrl);
+        toast('Llaves restauradas'); renderInvites();
+      } catch { toast('Ese fichero no es una copia de las llaves'); }
+    };
+    r.readAsText(f);
+  });
+  body.querySelector('#invJson')?.addEventListener('click', () => download('invitaciones.json', configJson()));
+  body.querySelector('#invBackup')?.addEventListener('click', () => {
+    const a = invGet(INV.ls.admin);
+    download(`llaves_pesca_galicia_${todayYMD()}.json`, JSON.stringify({ ...a, lista: invGet(INV.ls.list) || [], lqUrl: invGet(INV.ls.lqUrl) }, null, 2));
+  });
+  body.querySelector('#invLqUrl')?.addEventListener('change', (e) => {
+    let u = e.target.value.trim();
+    if (u && !/\/$/.test(u)) u += '/';
+    invSet(INV.ls.lqUrl, u || null);
+    e.target.value = u;
+  });
+  body.querySelector('#invNew')?.addEventListener('click', async () => {
+    const a = $('#invApp').value;
+    const lq = invGet(INV.ls.lqUrl);
+    if (a !== 'pg' && !lq) { toast('Pon primero la dirección de «Lo que hemos pescado»'); $('#invLqUrl').focus(); return; }
+    const days = +$('#invExp').value;
+    const data = {
+      v: 1, id: (crypto.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g, '').slice(0, 10),
+      n: $('#invName').value.trim().slice(0, 40), a, c: todayYMD(),
+      x: days ? (typeof addDays === 'function' ? addDays(todayYMD(), days) : null) : null,
+    };
+    if (a === 'ambas') data.l = lq;
+    const rec = { ...data, token: await signInvite(data), revocada: false };
+    const list = invGet(INV.ls.list) || [];
+    list.push(rec);
+    invSet(INV.ls.list, list);
+    await renderInvites();
+    showInvite(rec);
+  });
+  body.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => showInvite((invGet(INV.ls.list) || []).find((x) => x.id === b.dataset.show))));
+  const setRev = (id, v) => {
+    const list = invGet(INV.ls.list) || [];
+    const x = list.find((y) => y.id === id); if (!x) return;
+    x.revocada = v; invSet(INV.ls.list, list);
+    toast(v ? 'Anulada. Descarga y sube invitaciones.json para que deje de valer.' : 'Reactivada. Descarga y sube invitaciones.json.', 6000);
+    renderInvites();
+  };
+  body.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.rev, true)));
+  body.querySelectorAll('[data-unrev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.unrev, false)));
+}
+
+function initInvites() {
+  // Sin esperar a la red: si ya se sabe que la app es privada y no hay invitación, la puerta sale al momento
+  const pub = invGet(INV.ls.pub), admin = invGet(INV.ls.admin);
+  if (pub && !invGet(INV.ls.token) && !extractToken(location.hash) && !(admin && JSON.stringify(admin.pub) === JSON.stringify(pub))) showGate();
+  checkAccess();
+  // Al volver a la app con conexión se repasa la lista de anuladas
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine && inv.state === 'guest') checkAccess(); });
+  on('#btnInvites', 'click', () => {
+    $('#dlgSettings')?.close();
+    $('#invScreen').hidden = false;
+    renderInvites();
+  });
+  on('#btnInvClose', 'click', () => { $('#invScreen').hidden = true; });
+}
+document.addEventListener('DOMContentLoaded', initInvites);

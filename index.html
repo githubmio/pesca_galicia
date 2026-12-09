@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0E2A3F">
-  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version, ACTIVIDAD.version, CAPTURAS.version y PG_SYNC.version -->
+  <!-- Versión de la app: debe coincidir con APP_VERSION de app.js, LUBINA.version, ACTIVIDAD.version, CAPTURAS.version, INV.version y PG_SYNC.version -->
   <meta name="app-version" content="14">
   <meta name="description" content="Viento, oleaje, mareas y luna para pescar en la costa gallega.">
   <title>Pesca Galicia</title>
@@ -142,6 +142,17 @@
     <div id="ccBody" class="results-body"></div>
   </section>
 
+  <!-- ============ INVITACIONES (invitaciones.js) ============ -->
+  <section id="invScreen" class="results" aria-label="Invitaciones" hidden>
+    <header class="results-head">
+      <button id="btnInvClose" class="btn-close" type="button" aria-label="Volver">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="results-titles"><h1>Invitaciones</h1><p class="sub">Quién puede usar Pesca Galicia y Lo que hemos pescado</p></div>
+    </header>
+    <div id="invBody" class="results-body"></div>
+  </section>
+
   <!-- ===================== AJUSTES ===================== -->
   <dialog id="dlgSettings" class="dialog">
     <form method="dialog">
@@ -169,6 +180,9 @@
         <button id="btnDriveConnect" class="btn secondary" type="button">Conectar</button>
         <button id="btnDriveOff" class="btn secondary" type="button">Desconectar</button>
       </div>
+      <h2 class="dlg-sub">Quién puede usar las apps</h2>
+      <p class="hint">Crea invitaciones (enlace o código QR) para quien quieras.</p>
+      <button id="btnInvites" class="btn secondary full" type="button">Invitaciones</button>
       <p class="hint app-version">Versión de la app: 14</p>
       <div class="actions">
         <button value="cancel" class="btn secondary" type="submit">Cancelar</button>
@@ -190,5 +204,7 @@
   <script src="sync.js"></script>
   <!-- Conclusiones: cruza la previsión con las capturas de «Lo que hemos pescado» -->
   <script src="capturas.js"></script>
+  <!-- Acceso solo con invitación (enlace o código QR firmados por el dueño) -->
+  <script src="invitaciones.js"></script>
 </body>
 </html>

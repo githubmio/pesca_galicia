@@ -1910,7 +1910,10 @@ function checkVersions() {
   const syncV = typeof PG_SYNC !== 'undefined' ? (PG_SYNC.version || '?') : null;
   const actV = typeof ACTIVIDAD !== 'undefined' ? (ACTIVIDAD.version || '?') : null;
   const capV = typeof CAPTURAS !== 'undefined' ? (CAPTURAS.version || '?') : null;
+  const invV = typeof INV !== 'undefined' ? (INV.version || '?') : null;
   const problems = [];
+  if (invV === null) problems.push('falta invitaciones.js');
+  else if (invV !== APP_VERSION) problems.push(`invitaciones.js es de la versión ${invV}`);
   if (capV === null) problems.push('falta capturas.js');
   else if (capV !== APP_VERSION) problems.push(`capturas.js es de la versión ${capV}`);
   if (actV === null) problems.push('falta actividad.js');

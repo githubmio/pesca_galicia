@@ -524,3 +524,25 @@ button, select, input { font: inherit; color: inherit; }
 .cc-file { display: inline-flex; align-items: center; justify-content: center; }
 @media print { #concl { display: none !important; } }
 .cc-tab td:has(.cc-bar) { white-space: nowrap; }
+
+/* ============ INVITACIONES (v14) ============ */
+.inv-gate { position: fixed; inset: 0; z-index: 3000; background: var(--sea); display: grid; place-items: center; padding: 20px; overflow-y: auto; }
+.inv-card { background: var(--paper); border: 3px solid var(--ink); border-radius: var(--radius-l); padding: 22px 18px; width: min(100%, 420px); text-align: center; }
+.inv-card img { border-radius: 16px; }
+.inv-card h1 { font-size: 22px; margin: 10px 0 6px; }
+.inv-card p { margin: 0 0 12px; }
+.inv-card textarea, .inv-show textarea { width: 100%; border: 2px solid var(--ink); border-radius: var(--radius-s); padding: 10px; font: inherit; font-size: 14px; resize: vertical; }
+.inv-msg { color: var(--alert); font-weight: 700; min-height: 1.2em; }
+.inv-also { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 2500; max-width: 520px; margin: 0 auto; background: var(--paper); border: 3px solid var(--ink); border-radius: var(--radius-s); padding: 10px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.inv-also span { flex: 1 1 180px; font-weight: 700; }
+.inv-also .btn { text-decoration: none; display: inline-flex; align-items: center; color: var(--ink); }
+.inv-steps { padding-left: 20px; }
+.inv-steps li { margin-bottom: 6px; }
+.inv-show { border: 2px solid var(--line); border-radius: var(--radius-s); padding: 12px; margin-top: 12px; }
+.inv-qr { width: min(100%, 260px); margin: 6px auto 10px; background: #fff; }
+.inv-qr svg { display: block; width: 100%; height: auto; }
+.inv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.inv-list li { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; border: 2px solid var(--line); border-radius: var(--radius-s); padding: 8px 10px; }
+.inv-list li.is-rev { opacity: .6; }
+.inv-acts { display: flex; gap: 6px; }
+@media print { .inv-gate, .inv-also, #invScreen { display: none !important; } }
