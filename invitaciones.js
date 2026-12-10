@@ -33,6 +33,8 @@ const INV = {
     list: 'pg.invList',        // invitaciones creadas por el dueño
     purged: 'pg.invPurged',    // anuladas y eliminadas de la lista: siguen anuladas para siempre
     lqUrl: 'pg.invLqUrl',      // dirección de «Lo que hemos pescado»
+    gh: 'pg.invGh',            // { repo, token }: publicar en GitHub desde la app (solo el dueño)
+    ghLast: 'pg.invGhLast',    // última subida a GitHub { at, pub, revocadas }
   },
   apps: { pg: 'Pesca Galicia', lq: 'Lo que hemos pescado', ambas: 'Las dos apps' },
 };
@@ -138,7 +140,17 @@ function showGate(msg = '') {
   g.querySelector('#invMsg').textContent = msg;
   g.hidden = false;
 }
-function hideGate() { const g = document.getElementById('invGate'); if (g) g.hidden = true; }
+function hideGate() {
+  const g = document.getElementById('invGate'); if (g) g.hidden = true;
+  // Solo el dueño gestiona invitaciones (o cualquiera mientras no estén activadas)
+  const show = inv.state === 'owner' || inv.state === 'open';
+  ['#btnInvites'].forEach((sel) => {
+    const el = document.querySelector(sel); if (!el) return;
+    el.hidden = !show;
+    const prev = [el.previousElementSibling, el.previousElementSibling?.previousElementSibling];
+    prev.forEach((p) => { if (p && (p.classList.contains('dlg-sub') || p.classList.contains('hint'))) p.hidden = !show; });
+  });
+}
 
 function welcome(data, token) {
   const lq = data.a === 'ambas' && data.l;
@@ -198,6 +210,70 @@ function download(name, text, type = 'application/json') {
   document.body.appendChild(a); a.click(); a.remove();
 }
 
+/* ---------- Publicar invitaciones.json en GitHub desde la app ----------
+   Con una llave de acceso de GitHub limitada a este repositorio (permiso
+   Contents: Read and write), la app sube el fichero sola por la API de
+   GitHub, que admite peticiones desde el navegador. La llave solo se guarda
+   en el móvil del dueño (no va en el repositorio ni en la copia de las llaves). */
+function ghRepoGuess() {
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+  const repo = location.pathname.split('/').filter(Boolean)[0];
+  return m && repo && !/\.html$/.test(repo) ? `${m[1]}/${repo}` : '';
+}
+const ghConfigured = () => { const g = invGet(INV.ls.gh); return !!(g?.token && g?.repo); };
+function ghError(status, repo) {
+  const e = new Error({
+    401: 'La llave de GitHub no es válida o ha caducado. Crea otra y pégala aquí.',
+    403: 'La llave de GitHub no tiene permiso para escribir (Contents: Read and write).',
+    404: `No encuentro el repositorio ${repo} o la llave no tiene acceso a él.`,
+    422: 'GitHub ha rechazado el fichero. Vuelve a intentarlo.',
+  }[status] || `GitHub ha respondido con un error (${status}).`);
+  e.status = status;
+  return e;
+}
+async function ghPublish() {
+  const gh = invGet(INV.ls.gh);
+  if (!gh?.token || !gh?.repo) throw new Error('Falta la llave de GitHub');
+  const url = `https://api.github.com/repos/${gh.repo}/contents/invitaciones.json`;
+  const H = { Authorization: `Bearer ${gh.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  const text = configJson();
+  const sha = async () => {
+    const r = await fetch(url, { headers: H, cache: 'no-store' });
+    if (r.status === 404) return null;
+    if (!r.ok) throw ghError(r.status, gh.repo);
+    return (await r.json()).sha;
+  };
+  const put = async (s) => fetch(url, {
+    method: 'PUT', headers: { ...H, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: `Invitaciones actualizadas desde la app (${todayYMD()})`, content: btoa(String.fromCharCode(...utf8(text))), ...(s ? { sha: s } : {}) }),
+  });
+  let r;
+  try {
+    r = await put(await sha());
+    if (r.status === 409 || r.status === 422) r = await put(await sha());   // alguien lo cambió entre medias
+  } catch (e) {
+    if (e.status) throw e;
+    throw new Error('No hay conexión con GitHub. Se subirá cuando pulses «Publicar ahora» con cobertura.');
+  }
+  if (!r.ok) throw ghError(r.status, gh.repo);
+  const j = JSON.parse(text);
+  invSet(INV.ls.ghLast, { at: Date.now(), pub: j.clavePublica, revocadas: j.revocadas });
+}
+async function autoPublish() {
+  if (!ghConfigured()) return false;
+  toast('Subiendo a GitHub…', 3000);
+  try {
+    await ghPublish();
+    toast('Subido a GitHub. Tendrá efecto en unos minutos, cuando GitHub Pages lo publique.', 6000);
+    return true;
+  } catch (e) {
+    toast(e.message, 8000);
+    return false;
+  } finally {
+    if (!$('#invScreen').hidden) renderInvites();
+  }
+}
+
 function loadQrLib() {
   if (window.qrcode) return Promise.resolve();
   return new Promise((res, rej) => {
@@ -220,6 +296,15 @@ async function renderInvites() {
   const admin = invGet(INV.ls.admin);
   const cfg = await loadInviteConfig();
   const published = admin && cfg.pub && JSON.stringify(cfg.pub) === JSON.stringify(admin.pub);
+  // Subido a GitHub pero GitHub Pages aún no lo sirve
+  const last = invGet(INV.ls.ghLast);
+  const localRev = admin ? JSON.parse(configJson()).revocadas.slice().sort().join(',') : '';
+  const deploying = !!(admin && last && JSON.stringify(last.pub) === JSON.stringify(admin.pub)
+    && last.revocadas.slice().sort().join(',') === localRev
+    && !(published && cfg.online && [...cfg.revoked].sort().join(',') === localRev));
+  const lastHM = last ? new Date(last.at).toLocaleTimeString('es-ES', { timeZone: CONFIG.tz, hour: '2-digit', minute: '2-digit' }) : '';
+  const slow = deploying && Date.now() - last.at > 15 * 60 * 1000;
+  const gh = invGet(INV.ls.gh);
   const list = invGet(INV.ls.list) || [];
   const lqUrl = invGet(INV.ls.lqUrl) || '';
   // Cambios de anulación que aún no están en el invitaciones.json publicado
@@ -244,18 +329,45 @@ async function renderInvites() {
   } else {
     body.innerHTML = `
     <section class="block"><h2>Estado <span class="src">${published ? 'activadas' : 'sin publicar'}</span></h2><div class="block-inner">
-      ${published && unpublished.length
-        ? `<p class="warn-text" style="margin-top:0">Hay ${unpublished.length === 1 ? 'un cambio' : `${unpublished.length} cambios`} sin subir (${unpublished.map((x) => x.label || `${esc(x.n || 'sin nombre')}: ${x.revocada ? 'anulada' : 'reactivada'}`).join(', ')}). Hasta que descargues y subas de nuevo <code>invitaciones.json</code>, no tiene${unpublished.length === 1 ? '' : 'n'} efecto.</p>`
+      ${deploying
+        ? `<p class="${slow ? 'warn-text' : 'ok-text'}" style="margin-top:0">${slow
+          ? `Subido a GitHub a las ${lastHM}, pero GitHub Pages aún no lo publica. Mira el despliegue en la pestaña Actions del repositorio.`
+          : `Subido a GitHub a las ${lastHM}. GitHub Pages lo publicará en unos minutos; hasta entonces sigue valiendo lo anterior.`}</p>`
+        : published && unpublished.length
+        ? `<p class="warn-text" style="margin-top:0">Hay ${unpublished.length === 1 ? 'un cambio' : `${unpublished.length} cambios`} sin subir (${unpublished.map((x) => x.label || `${esc(x.n || 'sin nombre')}: ${x.revocada ? 'anulada' : 'reactivada'}`).join(', ')}). Hasta que ${ghConfigured() ? 'pulses «Publicar ahora»' : 'descargues y subas de nuevo <code>invitaciones.json</code>'}, no tiene${unpublished.length === 1 ? '' : 'n'} efecto.</p>`
         : published
         ? '<p class="ok-text" style="margin-top:0">Las invitaciones están activas y todo está subido: las apps piden invitación a quien no la tenga. Tú entras siempre desde este móvil.</p>'
         : `<p class="warn-text" style="margin-top:0">Falta subir <code>invitaciones.json</code> al repositorio de Pesca Galicia. Hasta entonces las apps siguen abiertas para todos.</p>`}
       ${!cfg.online ? '<p class="note warn">Sin conexión: no se puede comprobar qué está publicado.</p>' : ''}
-      <div class="actions"><button id="invJson" class="btn ${published && !unpublished.length ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>
+      <div class="actions">${ghConfigured()
+        ? `<button id="invPublish" class="btn ${published && !unpublished.length && !deploying ? 'secondary' : 'primary'}" type="button">Publicar ahora</button>`
+        : `<button id="invJson" class="btn ${published && !unpublished.length ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>`}
         <button id="invBackup" class="btn secondary" type="button">Copia de las llaves</button></div>
       <p class="note">Tú entras siempre en las dos apps desde este móvil. En otro móvil tuyo, usa «Restaurar copia de las llaves» o créate una invitación.</p>
       <p class="note">Guarda la copia de las llaves fuera del móvil (por ejemplo, en tu Drive). Si la pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se la envíes a nadie: con ella se pueden crear invitaciones.</p>
       <label class="field"><span>Dirección de «Lo que hemos pescado» (para las invitaciones de las dos apps)</span>
         <input id="invLqUrl" type="url" value="${esc(lqUrl)}" placeholder="https://githubmio.github.io/…/"></label>
+    </div></section>
+    <section class="block"><h2>Publicar en GitHub desde el móvil <span class="src">${ghConfigured() ? 'activado' : 'opcional'}</span></h2><div class="block-inner">
+      ${ghConfigured() ? `
+        <p class="ok-text" style="margin-top:0">Activado para <b>${esc(gh.repo)}</b>: al anular, reactivar o eliminar invitaciones, la app sube sola <code>invitaciones.json</code>.${last ? ` Última subida: ${esc(new Date(last.at).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' }))}.` : ''}</p>
+        <div class="actions"><button id="invJson" class="btn secondary sm" type="button">Descargar invitaciones.json</button>
+          <button id="invGhOff" class="btn secondary sm danger" type="button">Quitar la llave de GitHub</button></div>`
+      : `
+        <p style="margin-top:0">Así no tendrás que descargar y subir el fichero a mano: la app lo sube sola cada vez que anules, reactives o elimines una invitación.</p>
+        <details class="inv-gh-help"><summary>Cómo crear la llave de GitHub (una vez, 2 minutos)</summary>
+          <ol class="inv-steps">
+            <li>Abre <b>github.com/settings/personal-access-tokens/new</b> (en el móvil, mejor en modo «sitio de escritorio»).</li>
+            <li><b>Token name</b>: «Invitaciones Pesca Galicia». <b>Expiration</b>: la más larga que te deje; cuando caduque, crea otra igual.</li>
+            <li><b>Repository access</b> → <b>Only select repositories</b> → elige <b>${esc(ghRepoGuess().split('/')[1] || 'pesca_galicia')}</b>.</li>
+            <li><b>Permissions</b> → <b>Repository permissions</b> → <b>Contents</b> → <b>Read and write</b>. Nada más.</li>
+            <li><b>Generate token</b>, copia el texto que empieza por <code>github_pat_</code> y pégalo aquí abajo.</li>
+          </ol>
+          <p class="note">Esa llave solo puede cambiar ficheros de ese repositorio. Se guarda únicamente en este móvil: no va en la copia de las llaves ni se envía a nadie más que a GitHub. Si pierdes el móvil, bórrala en la misma página de GitHub.</p>
+        </details>
+        <label class="field"><span>Repositorio</span><input id="invGhRepo" type="text" value="${esc(ghRepoGuess())}" placeholder="usuario/repositorio" autocapitalize="off" autocomplete="off"></label>
+        <label class="field"><span>Llave de GitHub</span><input id="invGhToken" type="password" placeholder="github_pat_…" autocapitalize="off" autocomplete="off"></label>
+        <button id="invGhSave" class="btn primary full" type="button">Guardar y publicar ahora</button>`}
     </div></section>
     <section class="block"><h2>Nueva invitación</h2><div class="block-inner">
       <label class="field"><span>Para quién</span><input id="invName" type="text" maxlength="40" placeholder="Nombre"></label>
@@ -311,7 +423,7 @@ async function showInvite(rec) {
 function bindInvites() {
   const body = $('#invBody');
   body.querySelector('#invKeys')?.addEventListener('click', async () => {
-    try { await createKeys(); toast('Llaves creadas. Ahora descarga invitaciones.json y guarda la copia de las llaves.'); renderInvites(); }
+    try { await createKeys(); toast('Llaves creadas. Guarda la copia de las llaves y publica invitaciones.json.'); renderInvites(); if (ghConfigured()) autoPublish(); }
     catch (e) { toast(`No se pudieron crear las llaves: ${e.message}`); }
   });
   body.querySelector('#invRestore')?.addEventListener('change', (e) => {
@@ -331,6 +443,29 @@ function bindInvites() {
     r.readAsText(f);
   });
   body.querySelector('#invJson')?.addEventListener('click', () => download('invitaciones.json', configJson()));
+  body.querySelector('#invPublish')?.addEventListener('click', autoPublish);
+  body.querySelector('#invGhOff')?.addEventListener('click', () => {
+    if (!confirm('¿Quitar la llave de GitHub de este móvil? Tendrás que volver a subir invitaciones.json a mano.')) return;
+    invSet(INV.ls.gh, null); toast('Llave de GitHub quitada de este móvil'); renderInvites();
+  });
+  body.querySelector('#invGhSave')?.addEventListener('click', async () => {
+    const repo = $('#invGhRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, '');
+    const token = $('#invGhToken').value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('Escribe el repositorio como usuario/repositorio'); return; }
+    if (token.length < 20) { toast('Pega la llave completa (empieza por github_pat_)'); return; }
+    invSet(INV.ls.gh, { repo, token });
+    toast('Comprobando la llave y subiendo a GitHub…', 3000);
+    try {
+      await ghPublish();
+      toast('Listo: invitaciones.json subido a GitHub. Desde ahora se sube solo.', 6000);
+      renderInvites();
+    } catch (e) {
+      invSet(INV.ls.gh, null);                     // si falla, no se guarda
+      toast(e.message, 8000);
+      await renderInvites();
+      $('#invGhRepo').value = repo; $('#invGhToken').value = token;   // para corregir sin volver a escribirlo
+    }
+  });
   body.querySelector('#invBackup')?.addEventListener('click', () => {
     const a = invGet(INV.ls.admin);
     download(`llaves_pesca_galicia_${todayYMD()}.json`, JSON.stringify({ ...a, lista: invGet(INV.ls.list) || [], eliminadas: invGet(INV.ls.purged) || [], lqUrl: invGet(INV.ls.lqUrl) }, null, 2));
@@ -364,6 +499,7 @@ function bindInvites() {
     const list = invGet(INV.ls.list) || [];
     const x = list.find((y) => y.id === id); if (!x) return;
     x.revocada = v; invSet(INV.ls.list, list);
+    if (ghConfigured()) { renderInvites(); autoPublish(); return; }
     toast(v ? 'Anulada en este móvil. Para que deje de valer, descarga invitaciones.json y súbelo a GitHub.' : 'Reactivada en este móvil. Descarga invitaciones.json y súbelo a GitHub.', 7000);
     renderInvites();
   };
@@ -381,6 +517,7 @@ function bindInvites() {
     invSet(INV.ls.list, list.filter((x) => !del.includes(x)));
     toast(del.length === 1 ? 'Invitación eliminada' : `${del.length} invitaciones eliminadas`);
     renderInvites();
+    autoPublish();
   };
   body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => purge([b.dataset.del])));
   body.querySelector('#invDelAll')?.addEventListener('click', () => purge((invGet(INV.ls.list) || []).filter((x) => x.revocada).map((x) => x.id)));

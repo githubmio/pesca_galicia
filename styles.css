@@ -546,3 +546,4 @@ button, select, input { font: inherit; color: inherit; }
 .inv-list li.is-rev { opacity: .6; }
 .inv-acts { display: flex; gap: 6px; }
 @media print { .inv-gate, .inv-also, #invScreen { display: none !important; } }
+.inv-gh-help summary { cursor: pointer; font-weight: 700; color: var(--sea); margin: 6px 0; }
