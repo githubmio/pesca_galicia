@@ -114,6 +114,8 @@ Sin servidor y sin Cloudflare: tú firmas invitaciones con una llave que solo es
 
 **Anular:** **Anular** junto a la invitación solo lo apunta en tu móvil. Para que deje de valer: **Descargar invitaciones.json**, súbelo otra vez a GitHub y espera a que GitHub Pages lo publique (unos minutos). Vale en cuanto ese móvil vuelve a abrir la app con conexión. Mientras falte subirlo, la pantalla Invitaciones avisa de «cambios sin subir».
 
+**Eliminar:** las invitaciones anuladas tienen el botón **Eliminar** (y **Eliminar todas las anuladas**). Desaparecen de la lista, pero su código sigue anulado para siempre en `invitaciones.json` y en la copia de las llaves: no vuelven a valer ni se pueden reactivar.
+
 **Tú** entras siempre desde el móvil donde están las llaves. En otro móvil tuyo: **Restaurar copia de las llaves**.
 
 **Límite:** la comprobación se hace en el móvil y el código es público. Nadie puede fabricar una invitación sin tu llave, pero alguien con conocimientos podría copiar el código y quitar la comprobación. Esa copia, en otra dirección, no tendría Google Drive ni el proxy de MeteoGalicia, que solo aceptan `githubmio.github.io`.

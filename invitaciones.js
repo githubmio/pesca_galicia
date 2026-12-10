@@ -31,6 +31,7 @@ const INV = {
     revoked: 'pg.invRevoked',  // última lista de revocadas conocida
     admin: 'pg.invAdmin',      // llaves del dueño (solo en su móvil)
     list: 'pg.invList',        // invitaciones creadas por el dueño
+    purged: 'pg.invPurged',    // anuladas y eliminadas de la lista: siguen anuladas para siempre
     lqUrl: 'pg.invLqUrl',      // dirección de «Lo que hemos pescado»
   },
   apps: { pg: 'Pesca Galicia', lq: 'Lo que hemos pescado', ambas: 'Las dos apps' },
@@ -160,6 +161,7 @@ async function createKeys() {
   const pub = await crypto.subtle.exportKey('jwk', kp.publicKey);
   invSet(INV.ls.admin, { priv, pub, created: new Date().toISOString() });
   invSet(INV.ls.list, []);
+  invSet(INV.ls.purged, []);
 }
 
 async function signInvite(data) {
@@ -185,7 +187,7 @@ function configJson() {
     version: 1,
     actualizado: new Date().toISOString(),
     clavePublica: admin.pub,
-    revocadas: list.filter((x) => x.revocada).map((x) => x.id),
+    revocadas: [...new Set([...list.filter((x) => x.revocada).map((x) => x.id), ...(invGet(INV.ls.purged) || [])])],
   }, null, 2);
 }
 
@@ -223,7 +225,8 @@ async function renderInvites() {
   // Cambios de anulación que aún no están en el invitaciones.json publicado
   const pubRev = new Set(cfg.online ? cfg.revoked : []);
   const unpublished = published && cfg.online
-    ? list.filter((x) => !!x.revocada !== pubRev.has(x.id))
+    ? [...list.filter((x) => !!x.revocada !== pubRev.has(x.id)),
+       ...(invGet(INV.ls.purged) || []).filter((id) => !pubRev.has(id)).map((id) => ({ id, label: 'una invitación eliminada', revocada: true }))]
     : [];
 
   if (!admin) {
@@ -242,7 +245,7 @@ async function renderInvites() {
     body.innerHTML = `
     <section class="block"><h2>Estado <span class="src">${published ? 'activadas' : 'sin publicar'}</span></h2><div class="block-inner">
       ${published && unpublished.length
-        ? `<p class="warn-text" style="margin-top:0">Hay ${unpublished.length === 1 ? 'un cambio' : `${unpublished.length} cambios`} sin subir (${unpublished.map((x) => `${esc(x.n || 'sin nombre')}: ${x.revocada ? 'anulada' : 'reactivada'}`).join(', ')}). Hasta que descargues y subas de nuevo <code>invitaciones.json</code>, no tiene${unpublished.length === 1 ? '' : 'n'} efecto.</p>`
+        ? `<p class="warn-text" style="margin-top:0">Hay ${unpublished.length === 1 ? 'un cambio' : `${unpublished.length} cambios`} sin subir (${unpublished.map((x) => x.label || `${esc(x.n || 'sin nombre')}: ${x.revocada ? 'anulada' : 'reactivada'}`).join(', ')}). Hasta que descargues y subas de nuevo <code>invitaciones.json</code>, no tiene${unpublished.length === 1 ? '' : 'n'} efecto.</p>`
         : published
         ? '<p class="ok-text" style="margin-top:0">Las invitaciones están activas y todo está subido: las apps piden invitación a quien no la tenga. Tú entras siempre desde este móvil.</p>'
         : `<p class="warn-text" style="margin-top:0">Falta subir <code>invitaciones.json</code> al repositorio de Pesca Galicia. Hasta entonces las apps siguen abiertas para todos.</p>`}
@@ -270,10 +273,11 @@ async function renderInvites() {
         <li class="${x.revocada ? 'is-rev' : ''}">
           <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.x ? ` · caduca ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
           <div class="inv-acts">${x.revocada
-            ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button>`
+            ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button><button class="btn secondary sm danger" data-del="${esc(x.id)}" type="button">Eliminar</button>`
             : `<button class="btn secondary sm" data-show="${esc(x.id)}" type="button">Ver QR</button><button class="btn secondary sm danger" data-rev="${esc(x.id)}" type="button">Anular</button>`}</div>
         </li>`).join('')}</ul>
-        <p class="note">«Anular» solo lo apunta en este móvil. Deja de valer cuando subes el nuevo <code>invitaciones.json</code> a GitHub, GitHub Pages lo publica (unos minutos) y ese móvil vuelve a abrir la app con conexión.</p>`
+        ${list.filter((x) => x.revocada).length > 1 ? '<div class="actions"><button id="invDelAll" class="btn secondary sm danger" type="button">Eliminar todas las anuladas</button></div>' : ''}
+        <p class="note">«Eliminar» quita de la lista una invitación anulada; sigue anulada para siempre y no se puede reactivar. «Anular» solo lo apunta en este móvil. Deja de valer cuando subes el nuevo <code>invitaciones.json</code> a GitHub, GitHub Pages lo publica (unos minutos) y ese móvil vuelve a abrir la app con conexión.</p>`
         : '<p class="note">Todavía no has creado ninguna.</p>'}
     </div></section>`;
   }
@@ -319,6 +323,7 @@ function bindInvites() {
         if (!j.priv?.d || !j.pub?.x) throw new Error();
         invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created });
         invSet(INV.ls.list, j.lista || []);
+        invSet(INV.ls.purged, j.eliminadas || []);
         if (j.lqUrl) invSet(INV.ls.lqUrl, j.lqUrl);
         toast('Llaves restauradas'); renderInvites();
       } catch { toast('Ese fichero no es una copia de las llaves'); }
@@ -328,7 +333,7 @@ function bindInvites() {
   body.querySelector('#invJson')?.addEventListener('click', () => download('invitaciones.json', configJson()));
   body.querySelector('#invBackup')?.addEventListener('click', () => {
     const a = invGet(INV.ls.admin);
-    download(`llaves_pesca_galicia_${todayYMD()}.json`, JSON.stringify({ ...a, lista: invGet(INV.ls.list) || [], lqUrl: invGet(INV.ls.lqUrl) }, null, 2));
+    download(`llaves_pesca_galicia_${todayYMD()}.json`, JSON.stringify({ ...a, lista: invGet(INV.ls.list) || [], eliminadas: invGet(INV.ls.purged) || [], lqUrl: invGet(INV.ls.lqUrl) }, null, 2));
   });
   body.querySelector('#invLqUrl')?.addEventListener('change', (e) => {
     let u = e.target.value.trim();
@@ -363,6 +368,22 @@ function bindInvites() {
     renderInvites();
   };
   body.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.rev, true)));
+  // Eliminar anuladas: salen de la lista pero su código queda anulado para siempre
+  const purge = (ids) => {
+    const list = invGet(INV.ls.list) || [];
+    const del = list.filter((x) => x.revocada && ids.includes(x.id));
+    if (!del.length) return;
+    const msg = del.length === 1
+      ? `¿Eliminar la invitación de ${del[0].n || 'sin nombre'}? Seguirá anulada para siempre y no se podrá reactivar.`
+      : `¿Eliminar las ${del.length} invitaciones anuladas? Seguirán anuladas para siempre y no se podrán reactivar.`;
+    if (!confirm(msg)) return;
+    invSet(INV.ls.purged, [...new Set([...(invGet(INV.ls.purged) || []), ...del.map((x) => x.id)])]);
+    invSet(INV.ls.list, list.filter((x) => !del.includes(x)));
+    toast(del.length === 1 ? 'Invitación eliminada' : `${del.length} invitaciones eliminadas`);
+    renderInvites();
+  };
+  body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => purge([b.dataset.del])));
+  body.querySelector('#invDelAll')?.addEventListener('click', () => purge((invGet(INV.ls.list) || []).filter((x) => x.revocada).map((x) => x.id)));
   body.querySelectorAll('[data-unrev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.unrev, false)));
 }
 
