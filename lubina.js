@@ -176,7 +176,6 @@ const LUBINA = {
     else if (w < cut.high) donde.push(`<b>Playa mediana, de 300 a 400 m.</b> Con mar fuerte (${this.fmt(w)} m) las playas grandes rompen demasiado lejos y con corrientes.`);
     else donde.push(`<b>Playa pequeña y muy resguardada.</b> Con mucha mar (${this.fmt(w)} m) evita las playas grandes: corrientes y bajos peligrosos.`);
     if (w != null && w > 1.5 && w < cut.high) donde.push('Si vas a una playa muy grande con más de 1,5 m, se forman charcos y bajos irregulares: mejor otra más pequeña.');
-    if ([11, 12, 1, 2, 3].includes(c.month)) donde.push('En invierno, las <b>playas con ocle</b> (algas) dan más resguardo y suelen tener pescado.');
     if (c.period != null) {
       if (c.period > 10) donde.push(`Mar de fondo largo (periodo ${this.fmt(c.period, 0)} s): las rompientes son potentes. Busca <b>fondos planos</b> y entradas protegidas, donde la ola llegue ya rota.`);
       else if (c.period >= 6 && c.period <= 8) donde.push(`Periodo ideal (${this.fmt(c.period, 0)} s): busca <b>fondo plano</b>, donde se forman aguas blancas oxigenadas de forma constante.`);
