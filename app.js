@@ -955,6 +955,7 @@ function render(q, d, fromCache) {
     ['Lubina: agua y ola', 'mar', () => blockLubina(q, d, 'mar')],
     ['Viento y oleaje', 'mar', () => blockB(q, d)],
     ['Mar de fondo', 'mar', () => blockSwell(q, d)],
+    ['Consejos para la lubina', 'mar', () => blockTips()],
     ['Mareas', 'mareas', () => blockC(q, d)],
     ['Luna y sol', 'mareas', () => blockD(q)],
     ['Batimetría', 'batimetria', () => blockBathy()],
@@ -1078,10 +1079,61 @@ function sparkline(ts, ps, tMark) {
   </figure>`;
 }
 
+/** Condiciones de tu horario para los consejos de lubina (LUBINA.advice) */
+function lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) {
+  const mh = d.marine?.hourly, fh = d.forecast?.hourly;
+  const inWin = (t) => t >= r0 && t <= r1;
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const per = [], wsp = [], gst = [], dirs = [], wav = [];
+  (mh?.time || []).forEach((t, i) => { const ms = naiveMs(t); if (!inWin(ms)) return;
+    if (mh.wave_period?.[i] != null) per.push(mh.wave_period[i]);
+    if (mh.wave_height?.[i] != null) wav.push(mh.wave_height[i]); });
+  (fh?.time || []).forEach((t, i) => { const ms = naiveMs(t); if (!inWin(ms)) return;
+    if (fh.wind_speed_10m?.[i] != null) wsp.push(fh.wind_speed_10m[i]);
+    if (fh.wind_gusts_10m?.[i] != null) gst.push(fh.wind_gusts_10m[i]);
+    if (fh.wind_direction_10m?.[i] != null) dirs.push(fh.wind_direction_10m[i]); });
+  let wind = null;
+  if (wsp.length) {
+    const dir = dirs.length ? dirs[Math.floor(dirs.length / 2)] : null;
+    const a = dir == null ? 90 : angDiff(dir, coastFacing(q.lat, q.lon).deg);
+    wind = { v: mean(wsp), gust: gst.length ? Math.max(...gst) : null, dir: compass(dir), rel: a < 60 ? 'on' : a > 120 ? 'off' : 'lat' };
+  }
+  const ex = (d.tides?.extremes || []).filter((e) => e.t > r0 - 9 * H && e.t < r1 + 9 * H);
+  const tides = ex.map((e) => ({ ...e, hm: naiveHM(e.t), inWin: inWin(e.t) }));
+  // Tramos de marea del consejo, recortados a tu horario (30 min como mínimo)
+  const phases = [];
+  const add = (fase, a, b) => { const x = Math.max(a, r0), y = Math.min(b, r1); if (y - x >= 30 * 60000) phases.push({ fase, t: x, desde: naiveHM(x), hasta: naiveHM(y) }); };
+  ex.forEach((e, i) => {
+    if (e.type === 'low') {
+      add('paradaBaja', e.t - H, e.t + H);
+      const hi = ex.slice(i + 1).find((x) => x.type === 'high');
+      if (hi) add('subiendo', e.t + H, hi.t - H);
+    } else add('pleamar', e.t - H, e.t + H);
+  });
+  phases.sort((a, b) => a.t - b.t);
+  let sun = { sr: null, ss: null, srIn: false, ssIn: false };
+  if (typeof SunCalc !== 'undefined') {
+    const st = SunCalc.getTimes(naiveToDate(naiveMs(`${q.date}T12:00`)), q.lat, q.lon);
+    const sr = toNaive(st.sunrise), ss = toNaive(st.sunset);
+    sun = { sr, ss, srIn: sr >= r0 - 45 * 60000 && sr <= r1, ssIn: ss >= r0 && ss <= r1 + 45 * 60000 };
+  }
+  const A = LUBINA.advice({ wMax, wAvg: mean(wav), period: mean(per), sst: sstAvg, wind, tides, phases, sun, month: +q.date.slice(5, 7), r0, r1 });
+  const sec = (t, arr) => (arr.length ? `<h3 class="adv-h">${t}</h3><ul class="adv-list">${arr.map((x) => `<li>${x}</li>`).join('')}</ul>` : '');
+  return `<div class="advice">
+    <p class="adv-intro">Para tu horario, <b>${pad2(q.from)}:00–${pad2(q.to)}:00</b>, según la previsión:</p>
+    ${sec('Dónde', A.donde)}${sec('Cuándo', A.cuando)}${sec('Cómo', A.como)}
+  </div>`;
+}
+
+/** Consejos generales de lubina, siempre desplegados (al final de «Viento y mar») */
+function blockTips() {
+  return `<section class="block"><h2>Consejos para la lubina <span class="src">Referencia</span></h2><div class="block-inner"><div class="tips">${LUBINA.TIPS_HTML}</div></div></section>`;
+}
+
 /**
  * Bloque Lubina, en dos partes para las pestañas del informe:
  *   part 'mar'     → agua y ola máxima (pestaña «Viento y mar»)
- *   part 'presion' → presión y consejos (pestaña «Barómetro»)
+ *   part 'presion' → presión (pestaña «Barómetro»)
  */
 function blockLubina(q, d, part = 'all') {
   const dayStart = naiveMs(`${q.date}T00:00`);
@@ -1146,15 +1198,14 @@ function blockLubina(q, d, part = 'all') {
   const marHtml = `
       ${verdict('Agua', sstAvg != null ? `${fmtNum(sstAvg, 1)} °C` : '–', T)}
       ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}`;
-  const presionHtml = `
-      ${pressureHtml}
-      <label class="tips-toggle"><input type="checkbox" id="chkTips"> Consejos</label>
-      <div id="tipsBox" class="tips" hidden>${LUBINA.TIPS_HTML}</div>`;
-  const title = part === 'mar' ? 'Lubina: agua y ola' : part === 'presion' ? 'Lubina: presión' : 'Lubina';
+  const presionHtml = pressureHtml;
+  const adviceHtml = part === 'mar' ? lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) : '';
+  const title = part === 'mar' ? 'Lubina: dónde, cuándo y cómo' : part === 'presion' ? 'Lubina: presión' : 'Lubina';
   return `
   <section class="block">
     <h2>${title} <span class="src">Orientativo</span></h2>
     <div class="block-inner lubina">
+      ${adviceHtml}
       ${part !== 'presion' ? marHtml : ''}
       ${part !== 'mar' ? presionHtml : ''}
     </div>

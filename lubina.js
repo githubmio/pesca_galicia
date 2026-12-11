@@ -155,6 +155,85 @@ const LUBINA = {
   /* ------------------------------------------------------
      CAMBIO 4 · Cuadro de consejos
      ------------------------------------------------------ */
+  /**
+   * Consejos para el día y el horario elegidos, aplicando las reglas de
+   * TIPS_HTML a las condiciones previstas. Devuelve { donde, cuando, como }:
+   * listas de frases (HTML con solo <b>).
+   * c = { wMax, wAvg, period, sst, wind:{v, gust, rel, dir}, tides:[{type, t, hm, coef, inWin}],
+   *       phases:[{fase, desde, hasta}], sun:{sr, ss, srIn, ssIn}, month, from, to }
+   */
+  advice(c) {
+    const donde = [], cuando = [], como = [];
+    const w = c.wMax, cut = this.waveCuts;
+    const low = c.tides.filter((e) => e.type === 'low'), high = c.tides.filter((e) => e.type === 'high');
+    const lowIn = low.filter((e) => e.inWin), highIn = high.filter((e) => e.inWin);
+    const big = w != null && w >= cut.high;
+
+    // ---------- DÓNDE: tipo de playa según el oleaje ----------
+    if (w == null) donde.push('Sin datos de oleaje para tu horario: mira la ola en la tabla antes de elegir playa.');
+    else if (w < cut.calm) donde.push(`<b>Arenal grande.</b> Con poca mar (ola máx. ${this.fmt(w)} m) la lubina se acerca a las playas abiertas y largas.`);
+    else if (w < cut.moderate) donde.push(`<b>Playa grande, de 1 km aprox.</b> La mar moderada (${this.fmt(w)} m) forma espuma en todo el arenal.`);
+    else if (w < cut.high) donde.push(`<b>Playa mediana, de 300 a 400 m.</b> Con mar fuerte (${this.fmt(w)} m) las playas grandes rompen demasiado lejos y con corrientes.`);
+    else donde.push(`<b>Playa pequeña y muy resguardada.</b> Con mucha mar (${this.fmt(w)} m) evita las playas grandes: corrientes y bajos peligrosos.`);
+    if (w != null && w > 1.5 && w < cut.high) donde.push('Si vas a una playa muy grande con más de 1,5 m, se forman charcos y bajos irregulares: mejor otra más pequeña.');
+    if ([11, 12, 1, 2, 3].includes(c.month)) donde.push('En invierno, las <b>playas con ocle</b> (algas) dan más resguardo y suelen tener pescado.');
+    if (c.period != null) {
+      if (c.period > 10) donde.push(`Mar de fondo largo (periodo ${this.fmt(c.period, 0)} s): las rompientes son potentes. Busca <b>fondos planos</b> y entradas protegidas, donde la ola llegue ya rota.`);
+      else if (c.period >= 6 && c.period <= 8) donde.push(`Periodo ideal (${this.fmt(c.period, 0)} s): busca <b>fondo plano</b>, donde se forman aguas blancas oxigenadas de forma constante.`);
+      else if (c.period < 4) donde.push(`Ola corta de viento (periodo ${this.fmt(c.period, 0)} s): poca espuma útil; busca la zona de la playa donde la ola rompa más ordenada.`);
+    }
+
+    // ---------- CUÁNDO: horas concretas dentro del horario ----------
+    if (w != null && w < cut.calm) {
+      const wins = low.map((lo) => { const hi = high.find((h) => h.t > lo.t); return hi ? [lo.t - 2 * 3600e3, hi.t + 2 * 3600e3, lo, hi] : null; })
+        .filter((x) => x && x[1] > c.r0 && x[0] < c.r1);
+      if (wins.length) cuando.push(`Poca mar: lo mejor es de 2 h antes de la bajamar a 2 h después de la pleamar: <b>${wins.map((x) => `${this.hm(Math.max(x[0], c.r0))}–${this.hm(Math.min(x[1], c.r1))}`).join('</b> y <b>')}</b> dentro de tu horario.`);
+    }
+    if (big) {
+      const lowNear = low.filter((e) => e.t + 3600e3 > c.r0 && e.t - 3600e3 < c.r1);
+      cuando.push(lowNear.length
+        ? `<b>No pesques en bajamar</b> (${lowNear.map((e) => e.hm).join(' y ')}): con mucha mar se forman corrientes fuertes. Mejor de media marea hacia arriba.`
+        : 'Con mucha mar, pesca de <b>media marea hacia arriba</b>.');
+    } else if (w != null && w <= 1.5 && lowIn.length) {
+      cuando.push(`En playas muy grandes conviene ir en <b>bajamar</b> (${lowIn.map((e) => e.hm).join(' y ')}).`);
+    } else if (w != null && w > 1.5 && w < cut.high && low.length) {
+      const mid = low.map((e) => e.t + 3 * 3600e3).filter((t) => t < c.r1);
+      if (mid.length) cuando.push(`Con más de 1,5 m, en playas grandes entra <b>de media marea hacia arriba</b> (desde las ${mid.map((t) => this.hm(t)).join(' o las ')}).`);
+    }
+    // Línea del tiempo de tu horario: luz y tramos de marea, en orden
+    const tl = [];
+    if (c.sun.srIn) tl.push({ t: c.sun.sr, html: `<b>${this.hm(c.sun.sr)}, amanecer:</b> la hora y media alrededor es de las más activas.` });
+    if (c.sun.ssIn) tl.push({ t: c.sun.ss, html: `<b>${this.hm(c.sun.ss)}, atardecer:</b> aprovecha la última luz.` });
+    c.phases.forEach((ph) => {
+      const r = `<b>${ph.desde}–${ph.hasta}`;
+      if (ph.fase === 'paradaBaja') tl.push({ t: ph.t, html: big
+        ? `${r}, bajamar:</b> con esta mar, <b>evítala</b> por las corrientes.`
+        : `${r}, parando la bajamar:</b> pon el cebo o el señuelo justo por detrás de la rompiente principal.` });
+      if (ph.fase === 'subiendo') tl.push({ t: ph.t, html: `${r}, subiendo la marea:</b> las lubinas se reparten por la playa; muévete y peina varias zonas.` });
+      if (ph.fase === 'pleamar') tl.push({ t: ph.t, html: `${r}, pleamar:</b> el pescado se mueve libre por casi todo el escenario; prueba también orillas y bordes de piedra.` });
+    });
+    tl.sort((x, y) => x.t - y.t).forEach((x) => cuando.push(x.html));
+    if (!cuando.length) cuando.push('Sin mareas ni luz especiales en tu horario: busca los cambios de marea más cercanos en la pestaña «Mareas y luna».');
+
+    // ---------- CÓMO: calado, señuelo y lectura del agua ----------
+    como.push('Lanza donde el agua cubra <b>entre 30 cm y 1 m</b>: la orilla y la primera rompiente.');
+    if (c.sst != null) {
+      if (c.sst < 12) como.push(`Agua fría (${this.fmt(c.sst)} °C): busca zonas <b>más profundas</b> y trabaja los señuelos <b>muy lentos</b>.`);
+      else if (c.sst > 18) como.push(`Agua templada (${this.fmt(c.sst)} °C): la lubina come más al amanecer, al atardecer y de noche, y en zonas más profundas.`);
+      else if (c.sst >= 13 && c.sst <= 16) como.push(`Agua en zona óptima (${this.fmt(c.sst)} °C): lubina activa; puedes recoger a ritmo normal.`);
+    }
+    if (c.wind && c.wind.v != null) {
+      if (c.wind.v >= 38 || (c.wind.gust ?? 0) >= 60) como.push(`<b>Viento fuerte</b> (${this.fmt(c.wind.v, 0)} km/h${c.wind.gust ? `, rachas de ${this.fmt(c.wind.gust, 0)}` : ''}): cuidado en piedras y escolleras; plomos y señuelos pesados.`);
+      else if (c.wind.rel === 'on' && c.wind.v >= 15) como.push(`Viento de mar (${c.wind.dir}, ${this.fmt(c.wind.v, 0)} km/h): levanta espuma y acerca el alimento a la orilla; <b>pesca las manchas de espuma</b>${c.wind.v >= 28 ? ', con plomos o señuelos algo más pesados para no perder el control' : ''}.`);
+      else if (c.wind.rel === 'off' && c.wind.v >= 10) como.push(`Viento de tierra (${c.wind.dir}): aplana el agua y la aclara; lances largos y <b>señuelos naturales</b>, y aprovecha que puedes lanzar más lejos.`);
+      else if (c.wind.v < 5) como.push('Sin viento: agua clara y lubina desconfiada; señuelos discretos y lances largos.');
+    }
+    if (w != null && w < cut.calm) como.push('Con poca mar el agua está clara: evita sombras y ruido en la orilla y aprovecha las primeras y últimas luces.');
+    return { donde, cuando, como };
+  },
+  fmt(v, d = 1) { return v == null ? '–' : Number(v).toLocaleString('es-ES', { maximumFractionDigits: d }); },
+  hm(ms) { const d = new Date(ms); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; },
+
   TIPS_HTML: `
     <h3>Consejos para la lubina: condiciones ideales</h3>
     <dl class="tips-ideal">

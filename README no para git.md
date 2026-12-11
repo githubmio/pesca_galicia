@@ -59,7 +59,10 @@ La dirección nueva es otro sitio para el navegador: **los pesqueros guardados n
 
 ## 2a. Pestañas del informe (versión 14)
 
-El informe de resultados se divide en pestañas, bajo la cabecera: **Mejores horas** (calendario de actividad), **Mapa** (zona y resumen del día), **Barómetro** (presión para la lubina, consejos e isobaras), **Viento y mar** (agua y ola máxima para la lubina, tabla hora a hora y mar de fondo), **Mareas y luna** y **Batimetría**. La app recuerda la última pestaña abierta. El PDF sigue incluyendo toda la información.
+El informe de resultados se divide en pestañas, bajo la cabecera: **Mejores horas** (calendario de actividad), **Mapa** (zona y resumen del día), **Barómetro** (presión para la lubina e isobaras), **Viento y mar** (consejos de lubina para tu horario —dónde, cuándo y cómo—, agua y ola máxima, tabla hora a hora, mar de fondo y, al final, los consejos generales de lubina desplegados), **Mareas y luna** y **Batimetría**. La app recuerda la última pestaña abierta. El PDF sigue incluyendo toda la información.
+
+### Consejos de lubina para tu horario
+Al principio de «Viento y mar», el bloque **Lubina: dónde, cuándo y cómo** aplica los consejos generales (`LUBINA.TIPS_HTML`) a la previsión de tu horario: tipo de playa según la ola máxima, periodo de ola y fondo, horas concretas de marea (bajamar, subida, pleamar; con mucha mar, bajamares a evitar), amanecer y atardecer, calado, temperatura del agua y viento de mar o de tierra. Las reglas están en `LUBINA.advice()` (`lubina.js`).
 
 ## 2b. Calendario de actividad (versión 14)
 
@@ -113,6 +116,8 @@ Sin servidor y sin Cloudflare: tú firmas invitaciones con una llave que solo es
 **Invitar:** **Nueva invitación** → nombre, apps (las dos, solo Pesca Galicia o solo Lo que hemos pescado) y caducidad → **Crear invitación**. Sale el código QR, el enlace y el botón **Compartir** (WhatsApp, correo…). Quien abre el enlace o escanea el QR entra directamente; también puede pegar el enlace en la pantalla de entrada. Con una invitación para las dos apps, Pesca Galicia le ofrece abrir la otra, y como están en el mismo dominio la reconoce sola.
 
 **Anular:** **Anular** junto a la invitación solo lo apunta en tu móvil. Para que deje de valer: **Descargar invitaciones.json**, súbelo otra vez a GitHub y espera a que GitHub Pages lo publique (unos minutos). Vale en cuanto ese móvil vuelve a abrir la app con conexión. Mientras falte subirlo, la pantalla Invitaciones avisa de «cambios sin subir».
+
+**Publicar desde el móvil (recomendado):** en Invitaciones → «Publicar en GitHub desde el móvil», pega una llave de GitHub (fine-grained token) limitada al repositorio `pesca_galicia` con el permiso **Contents: Read and write** (los pasos están en la propia pantalla). Desde entonces, al anular, reactivar o eliminar invitaciones la app sube sola `invitaciones.json` por la API de GitHub, y hay un botón **Publicar ahora**. La pantalla indica «Subido a GitHub… GitHub Pages lo publicará en unos minutos» hasta que el fichero nuevo está en línea. La llave solo se guarda en ese móvil (no va en el repositorio ni en la copia de las llaves); si caduca o pierdes el móvil, bórrala en github.com/settings/personal-access-tokens y crea otra.
 
 **Eliminar:** las invitaciones anuladas tienen el botón **Eliminar** (y **Eliminar todas las anuladas**). Desaparecen de la lista, pero su código sigue anulado para siempre en `invitaciones.json` y en la copia de las llaves: no vuelven a valer ni se pueden reactivar.
 
