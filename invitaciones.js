@@ -58,7 +58,9 @@ function extractToken(text) {
 }
 
 /** Comprueba una invitación. Devuelve { ok, data } o { ok:false, why } */
-async function verifyInvite(token, pubJwk, revoked = [], app = 'pg') {
+const fmtWhen = (ms) => new Date(ms).toLocaleString('es-ES', { timeZone: CONFIG.tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** activating = la invitación llega ahora (enlace, QR o código pegado): se mira también el plazo para activarla */
+async function verifyInvite(token, pubJwk, revoked = [], app = 'pg', activating = false) {
   try {
     const [p, sig] = token.split('.');
     const key = await crypto.subtle.importKey('jwk', pubJwk, ALG, false, ['verify']);
@@ -67,6 +69,7 @@ async function verifyInvite(token, pubJwk, revoked = [], app = 'pg') {
     if (data.a !== 'ambas' && data.a !== app) return { ok: false, why: `Esta invitación es solo para ${INV.apps[data.a] || 'otra app'}.` };
     if (revoked.includes(data.id)) return { ok: false, why: 'Esta invitación se ha anulado. Pide otra a quien te la envió.' };
     if (data.x && data.x < todayYMD()) return { ok: false, why: `Esta invitación caducó el ${data.x.split('-').reverse().join('/')}.` };
+    if (activating && data.t && Date.now() > data.t) return { ok: false, why: `Esta invitación había que activarla antes del ${fmtWhen(data.t)}. Pide otra a quien te la envió.` };
     return { ok: true, data };
   } catch {
     return { ok: false, why: 'El código de invitación está incompleto o mal copiado.' };
@@ -91,24 +94,41 @@ async function loadInviteConfig() {
 /* ---------- puerta de entrada ---------- */
 const inv = { state: 'pending', data: null };
 
-async function checkAccess() {
-  // Invitación que llega en el enlace: se guarda y se quita de la barra de direcciones
+async function checkAccess(pasted = null) {
+  // Invitación que llega en el enlace: se quita de la barra de direcciones
   const fromUrl = extractToken(location.hash);
-  if (fromUrl) {
-    invSet(INV.ls.token, fromUrl);
-    history.replaceState(null, '', location.pathname + location.search);
-  }
+  if (fromUrl) history.replaceState(null, '', location.pathname + location.search);
   const cfg = await loadInviteConfig();
   const admin = invGet(INV.ls.admin);
   if (!cfg.pub) { inv.state = 'open'; return hideGate(); }                       // sin configurar: abierta
   if (admin && JSON.stringify(admin.pub) === JSON.stringify(cfg.pub)) { inv.state = 'owner'; return hideGate(); }
-  const token = invGet(INV.ls.token);
-  if (!token) return showGate();
-  const res = await verifyInvite(token, cfg.pub, cfg.revoked, 'pg');
-  if (!res.ok) { invSet(INV.ls.token, null); return showGate(res.why); }
-  inv.state = 'guest'; inv.data = res.data;
-  hideGate();
-  if (fromUrl) welcome(res.data, token);
+  const stored = invGet(INV.ls.token);
+  // Invitación nueva (enlace, QR o pegada): se comprueba también el plazo para activarla
+  const cand = pasted || fromUrl;
+  let why = '';
+  if (cand && cand !== stored) {
+    const r = await verifyInvite(cand, cfg.pub, cfg.revoked, 'pg', true);
+    if (r.ok) {
+      invSet(INV.ls.token, cand);
+      inv.state = 'guest'; inv.data = r.data;
+      hideGate(); welcome(r.data, cand);
+      return;
+    }
+    why = r.why;
+  }
+  // Invitación ya activada en este móvil: sin plazo de activación
+  if (stored) {
+    const res = await verifyInvite(stored, cfg.pub, cfg.revoked, 'pg');
+    if (res.ok) {
+      inv.state = 'guest'; inv.data = res.data;
+      hideGate();
+      if (why) toast(why, 6000);
+      return;
+    }
+    invSet(INV.ls.token, null);
+    why = why || res.why;
+  }
+  return showGate(why);
 }
 
 function showGate(msg = '') {
@@ -132,9 +152,7 @@ function showGate(msg = '') {
     g.querySelector('#invGo').addEventListener('click', async () => {
       const t = extractToken(g.querySelector('#invCode').value);
       if (!t) { g.querySelector('#invMsg').textContent = 'Eso no parece un enlace ni un código de invitación.'; return; }
-      invSet(INV.ls.token, t);
-      await checkAccess();
-      if (inv.state === 'guest') welcome(inv.data, t);
+      await checkAccess(t);
     });
   }
   g.querySelector('#invMsg').textContent = msg;
@@ -374,8 +392,10 @@ async function renderInvites() {
       <div class="row">
         <label class="field"><span>Apps</span><select id="invApp">
           <option value="ambas">Las dos apps</option><option value="pg">Solo Pesca Galicia</option><option value="lq">Solo Lo que hemos pescado</option></select></label>
-        <label class="field"><span>Caduca</span><select id="invExp">
-          <option value="">Nunca</option><option value="1">En 1 día</option><option value="7">En 1 semana</option><option value="30">En 1 mes</option><option value="365">En 1 año</option></select></label>
+        <label class="field"><span>Activar antes de</span><select id="invAct">
+          <option value="10">10 minutos (que la escanee delante de ti)</option><option value="60">1 hora</option><option value="1440">1 día</option><option value="10080">1 semana</option><option value="">Sin plazo</option></select></label>
+        <label class="field"><span>Puede usar la app</span><select id="invExp">
+          <option value="">Siempre</option><option value="1">1 día</option><option value="7">1 semana</option><option value="30">1 mes</option><option value="365">1 año</option></select></label>
       </div>
       <button id="invNew" class="btn primary full" type="button">Crear invitación</button>
       <div id="invOut"></div>
@@ -383,7 +403,7 @@ async function renderInvites() {
     <section class="block"><h2>Invitaciones creadas <span class="src">${list.filter((x) => !x.revocada).length} activas</span></h2><div class="block-inner">
       ${list.length ? `<ul class="inv-list">${list.slice().reverse().map((x) => `
         <li class="${x.revocada ? 'is-rev' : ''}">
-          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.x ? ` · caduca ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
+          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.t ? ` · activar antes del ${esc(fmtWhen(x.t))}` : ''}${x.x ? ` · hasta ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
           <div class="inv-acts">${x.revocada
             ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button><button class="btn secondary sm danger" data-del="${esc(x.id)}" type="button">Eliminar</button>`
             : `<button class="btn secondary sm" data-show="${esc(x.id)}" type="button">Ver QR</button><button class="btn secondary sm danger" data-rev="${esc(x.id)}" type="button">Anular</button>`}</div>
@@ -401,7 +421,10 @@ async function showInvite(rec) {
   const link = inviteLink(rec);
   const missingLq = rec.a === 'lq' && !invGet(INV.ls.lqUrl);
   out.innerHTML = `<div class="inv-show">
-    <p><b>Invitación para ${esc(rec.n || 'sin nombre')}</b> · ${esc(INV.apps[rec.a])}${rec.x ? ` · caduca el ${esc(rec.x)}` : ''}</p>
+    <p><b>Invitación para ${esc(rec.n || 'sin nombre')}</b> · ${esc(INV.apps[rec.a])}${rec.x ? ` · puede usar la app hasta el ${esc(rec.x)}` : ''}</p>
+    ${rec.t ? (Date.now() > rec.t
+      ? `<p class="note warn">El plazo para activarla terminó el ${esc(fmtWhen(rec.t))}: este QR ya no sirve en móviles nuevos (quien ya la activó sigue entrando). Crea otra si hace falta.</p>`
+      : `<p class="note"><b>Hay que activarla antes del ${esc(fmtWhen(rec.t))}.</b> Después, una foto del QR o el enlace reenviado ya no sirven en otro móvil.</p>`) : ''}
     ${missingLq ? '<p class="note warn">Pon arriba la dirección de «Lo que hemos pescado» para que el enlace funcione.</p>' : ''}
     <div class="inv-qr">${await qrSvg(link)}</div>
     <textarea readonly rows="3" aria-label="Enlace de invitación">${esc(link)}</textarea>
@@ -487,6 +510,8 @@ function bindInvites() {
       x: days ? (typeof addDays === 'function' ? addDays(todayYMD(), days) : null) : null,
     };
     if (a === 'ambas') data.l = lq;
+    const act = +$('#invAct').value;
+    if (act) data.t = Date.now() + act * 60000;
     const rec = { ...data, token: await signInvite(data), revocada: false };
     const list = invGet(INV.ls.list) || [];
     list.push(rec);
