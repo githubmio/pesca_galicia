@@ -11,14 +11,14 @@
         calendario de actividad (actividad.js), en su horario real
      4. Conclusiones: por factor, por horario, ¿acierta la nota?, CSV
 
-   Solo jornadas de Mar y Puerto (la previsión es marina).
+   Solo jornadas de Mar, Puerto y Embarcación (la previsión es marina).
    Depende de app.js, actividad.js y sync.js (se carga después).
    ========================================================================= */
 'use strict';
 
 const CAPTURAS = {
-  version: '16',
-  entornos: ['Mar', 'Puerto'],
+  version: '18',
+  entornos: ['Mar', 'Puerto', 'Embarcación'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
   exportKm: 2,           // previsión exportada válida si está a menos de 2 km
@@ -50,7 +50,7 @@ function saveImport(data, source) {
   const rec = { importedAt: Date.now(), source, ...data };
   if (!capSet(LS_CAP.data, rec)) return;
   const mar = data.jornadas.filter((j) => CAPTURAS.entornos.includes(j.entorno)).length;
-  toast(`Importadas ${data.jornadas.length} jornadas (${mar} de mar o puerto) y ${data.capturas.length} capturas`);
+  toast(`Importadas ${data.jornadas.length} jornadas (${mar} de mar, puerto o embarcación) y ${data.capturas.length} capturas`);
   renderConcl();
 }
 
@@ -316,6 +316,7 @@ const FACTORS = [
   { key: 'viento', name: 'Viento', get: (r) => (!r.cond?.viento ? null : r.cond.viento.v < 10 ? 'Calma (<10 km/h)' : r.cond.viento.v >= 28 ? 'Fuerte (≥28 km/h)' : `Brisa ${r.cond.viento.rel || ''}`.trim()), order: ['Calma (<10 km/h)', 'Brisa de mar', 'Brisa lateral', 'Brisa de tierra', 'Fuerte (≥28 km/h)'] },
   { key: 'luz', name: 'Luz', get: (r) => r.cond?.luz || MOMENTO_LUZ[r.j.momento] || null, order: ['Amanecer', 'Día', 'Anochecer', 'Noche'] },
   { key: 'momento', name: 'Momento apuntado', get: (r) => ({ 'Media mañana': 'Mañana', 'Media tarde': 'Tarde', 'Noche 1ª parte': 'Noche', 'Noche 2ª parte': 'Noche' }[r.j.momento] || r.j.momento || null), order: ['Amanecer', 'Mañana', 'Mediodía', 'Tarde', 'Anochecer', 'Noche'] },
+  { key: 'tipo', name: 'Tipo de pesca (apuntado)', get: (r) => { const t = r.j.tipoPesca; return Array.isArray(t) ? (t.length ? t : null) : t || null; }, order: ['Surfcasting', 'Spinning', 'Flotador', 'Jigs', 'Eging', 'Metralleta', 'Fondo', 'Curricán', 'Jigging'] },
   { key: 'costa', name: 'Viento respecto a la costa (apuntado)', get: (r) => r.j.vientoCosta || null, order: ['De frente', 'De espalda', 'De lado (izquierda)', 'De lado (derecha)'] },
   { key: 'luna', name: 'Luna', get: (r) => r.cond?.luna?.grupo, order: ['Nueva', 'Creciente', 'Llena', 'Menguante'] },
   { key: 'solunar', name: 'Periodo solunar', get: (r) => (r.cond ? (r.cond.solunar ? 'Dentro de un periodo' : 'Fuera') : null), order: ['Dentro de un periodo', 'Fuera'] },
@@ -326,11 +327,14 @@ const FACTORS = [
 function groupStats(rows, f) {
   const m = new Map();
   rows.forEach((r) => {
-    const k = f.get(r);
-    if (k == null) return;
-    const g = m.get(k) || { k, n: 0, piezas: 0, conCaptura: 0 };
-    g.n++; g.piezas += r.piezas; if (r.piezas > 0) g.conCaptura++;
-    m.set(k, g);
+    const v = f.get(r);
+    if (v == null) return;
+    // Un dato puede tener varios valores (tipos de pesca): la jornada cuenta en cada uno
+    (Array.isArray(v) ? v : [v]).forEach((k) => {
+      const g = m.get(k) || { k, n: 0, piezas: 0, conCaptura: 0 };
+      g.n++; g.piezas += r.piezas; if (r.piezas > 0) g.conCaptura++;
+      m.set(k, g);
+    });
   });
   const arr = [...m.values()].map((g) => ({ ...g, media: g.piezas / g.n, pct: g.conCaptura / g.n }));
   const ord = f.order || [];
@@ -366,7 +370,7 @@ function autoConclusions(rows) {
   const avg = total ? rows.reduce((a, r) => a + r.piezas, 0) / total : 0;
   const out = [];
   FACTORS.filter((f) => f.key !== 'lugar' && f.key !== 'momento').forEach((f) => {
-    const gs = groupStats(f.key === 'luz' ? rows : valid, f).filter((g) => g.n >= CAPTURAS.minN);
+    const gs = groupStats(['luz', 'costa', 'tipo'].includes(f.key) ? rows : valid, f).filter((g) => g.n >= CAPTURAS.minN);
     if (gs.length < 2) return;
     const best = gs.reduce((a, b) => (b.media > a.media ? b : a));
     const worst = gs.reduce((a, b) => (b.media < a.media ? b : a));
@@ -479,7 +483,7 @@ function ccWarnings(rows) {
 
 function ccConclHtml(rows) {
   const n = rows.length;
-  if (!n) return '<p class="loading-none">No hay jornadas de mar o puerto en las capturas importadas.</p>';
+  if (!n) return '<p class="loading-none">No hay jornadas de mar, puerto o embarcación en las capturas importadas.</p>';
   const piezas = rows.reduce((a, r) => a + r.piezas, 0);
   const conCap = rows.filter((r) => r.piezas > 0).length;
   const valid = rows.filter((r) => r.cond);
@@ -547,7 +551,7 @@ function ccFactoresHtml(rows) {
     return { k, w: ACTIVIDAD.weights[k], rho: spearman(v.map((r) => r.cond.fac[k]), v.map((r) => r.piezas)), n: v.length };
   });
   return `${ccWarnings(rows)}
-  ${FACTORS.map((f) => `<section class="block"><h2>${esc(f.name)}</h2><div class="block-inner">${statTable(groupStats(['luz', 'momento', 'lugar', 'costa'].includes(f.key) ? rows : valid, f))}</div></section>`).join('')}
+  ${FACTORS.map((f) => `<section class="block"><h2>${esc(f.name)}</h2><div class="block-inner">${statTable(groupStats(['luz', 'momento', 'lugar', 'costa', 'tipo'].includes(f.key) ? rows : valid, f))}</div></section>`).join('')}
   <section class="block"><h2>Factores del calendario frente a vuestras capturas <span class="src">Para ajustar los pesos</span></h2><div class="block-inner">
     <table class="cc-tab"><thead><tr><th>Factor</th><th>Peso actual</th><th>Relación (ρ)</th><th>Salidas</th></tr></thead><tbody>
     ${rels.map((r) => `<tr><td>${ACTIVIDAD.labels[r.k]}</td><td>${Math.round(r.w * 100)} %</td><td>${r.rho == null ? '–' : fmtNum(r.rho, 2)}</td><td>${r.n}</td></tr>`).join('')}
