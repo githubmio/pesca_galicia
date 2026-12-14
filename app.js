@@ -54,7 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '14';
+const APP_VERSION = '15';
+const APP_DATE = '14 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -2027,12 +2028,12 @@ function renderVersion() {
   const remote = UPDATE.remote;
   const newer = remote && isNewerVersion(remote, APP_VERSION);
   if (newer) {
-    el.innerHTML = `<span>Versión ${esc(APP_VERSION)} · <b>hay una nueva: ${esc(remote)}</b></span>
+    el.innerHTML = `<span>Versión ${esc(APP_VERSION)} (${esc(APP_DATE)}) · <b>hay una nueva: ${esc(remote)}</b></span>
       <button id="btnUpdate" class="btn primary sm" type="button">Actualizar</button>`;
     if (UPDATE.notified !== remote) { UPDATE.notified = remote; toast(`Hay una versión nueva de la app (${remote}). Pulsa «Actualizar» en el panel.`, 6000); }
   } else {
     const when = UPDATE.checkedAt ? new Date(UPDATE.checkedAt).toLocaleTimeString('es-ES', { timeZone: CONFIG.tz, hour: '2-digit', minute: '2-digit' }) : null;
-    el.innerHTML = `<span>Versión ${esc(APP_VERSION)}${when ? ` · al día (comprobado a las ${when})` : navigator.onLine ? '' : ' · sin conexión'}</span>`;
+    el.innerHTML = `<span>Versión ${esc(APP_VERSION)} (${esc(APP_DATE)})${when ? ` · al día (comprobado a las ${when})` : navigator.onLine ? '' : ' · sin conexión'}</span>`;
   }
 }
 
@@ -2059,6 +2060,8 @@ async function applyUpdate() {
 }
 
 function initUpdates() {
+  // Ajustes: número y fecha siempre desde app.js
+  document.querySelectorAll('.app-version').forEach((p) => { p.textContent = `Versión de la app: ${APP_VERSION} (${APP_DATE})`; });
   renderVersion();
   on('#appVersion', 'click', (e) => { if (e.target.closest('#btnUpdate')) applyUpdate(); });
   setTimeout(() => checkForUpdate(true), 2000);
