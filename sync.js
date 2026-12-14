@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '15' };
+const PG_SYNC = { version: '16' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',

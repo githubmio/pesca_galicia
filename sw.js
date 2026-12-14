@@ -7,7 +7,7 @@
        zonas ya vistas se puedan consultar sin cobertura.
    Cambia VERSION al publicar una versión nueva.
    ========================================================= */
-const VERSION = 'pg-v15';
+const VERSION = 'pg-v16';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const TILE_CACHE = `${VERSION}-tiles`;

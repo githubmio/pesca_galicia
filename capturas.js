@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '15',
+  version: '16',
   entornos: ['Mar', 'Puerto'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
@@ -127,8 +127,9 @@ function parseLatLon(s) {
 /* 3. CONDICIONES DE CADA JORNADA                                         */
 /* ---------------------------------------------------------------------- */
 const MOMENTO_LUZ = {
-  Amanecer: 'Amanecer', 'Media mañana': 'Día', 'Mediodía': 'Día', 'Media tarde': 'Día',
-  Anochecer: 'Anochecer', 'Noche 1ª parte': 'Noche', 'Noche 2ª parte': 'Noche',
+  Amanecer: 'Amanecer', 'Mañana': 'Día', 'Mediodía': 'Día', 'Tarde': 'Día', Anochecer: 'Anochecer', Noche: 'Noche',
+  // nombres antiguos de «Lo que hemos pescado» (antes de su versión 13)
+  'Media mañana': 'Día', 'Media tarde': 'Día', 'Noche 1ª parte': 'Noche', 'Noche 2ª parte': 'Noche',
 };
 const minOfDay = (ms, ymd) => Math.round((ms - naiveMs(`${ymd}T00:00`)) / 60000);
 const hmToMin = (s) => { const m = /^(\d{2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
@@ -151,10 +152,13 @@ function jornadaWindow(j, pos) {
   const { sr, ss } = sunFor(j.fecha, pos.lat, pos.lon);
   const W = {
     Amanecer: [sr - 60, sr + 60],
-    'Media mañana': [Math.min(sr + 60, 600), 720],
+    'Mañana': [sr + 60, 720],
     'Mediodía': [720, 900],
-    'Media tarde': [900, Math.max(ss - 60, 960)],
+    'Tarde': [900, ss - 60],
     Anochecer: [ss - 60, ss + 60],
+    Noche: [ss + 60, 1440],          // sin hora apuntada: se toma la primera parte de la noche
+    'Media mañana': [Math.min(sr + 60, 600), 720],
+    'Media tarde': [900, Math.max(ss - 60, 960)],
     'Noche 1ª parte': [ss + 60, 1440],
     'Noche 2ª parte': [0, sr - 60],
   }[j.momento];
@@ -311,7 +315,8 @@ const FACTORS = [
   { key: 'ola', name: 'Oleaje', get: (r) => (r.cond?.ola == null ? null : r.cond.ola < 0.7 ? 'Poca mar (<0,7 m)' : r.cond.ola < 1.4 ? 'Moderada (0,7–1,4 m)' : r.cond.ola < 2 ? 'Alta (1,4–2 m)' : 'Mucha mar (≥2 m)'), order: ['Poca mar (<0,7 m)', 'Moderada (0,7–1,4 m)', 'Alta (1,4–2 m)', 'Mucha mar (≥2 m)'] },
   { key: 'viento', name: 'Viento', get: (r) => (!r.cond?.viento ? null : r.cond.viento.v < 10 ? 'Calma (<10 km/h)' : r.cond.viento.v >= 28 ? 'Fuerte (≥28 km/h)' : `Brisa ${r.cond.viento.rel || ''}`.trim()), order: ['Calma (<10 km/h)', 'Brisa de mar', 'Brisa lateral', 'Brisa de tierra', 'Fuerte (≥28 km/h)'] },
   { key: 'luz', name: 'Luz', get: (r) => r.cond?.luz || MOMENTO_LUZ[r.j.momento] || null, order: ['Amanecer', 'Día', 'Anochecer', 'Noche'] },
-  { key: 'momento', name: 'Momento apuntado', get: (r) => r.j.momento || null, order: ['Amanecer', 'Media mañana', 'Mediodía', 'Media tarde', 'Anochecer', 'Noche 1ª parte', 'Noche 2ª parte'] },
+  { key: 'momento', name: 'Momento apuntado', get: (r) => ({ 'Media mañana': 'Mañana', 'Media tarde': 'Tarde', 'Noche 1ª parte': 'Noche', 'Noche 2ª parte': 'Noche' }[r.j.momento] || r.j.momento || null), order: ['Amanecer', 'Mañana', 'Mediodía', 'Tarde', 'Anochecer', 'Noche'] },
+  { key: 'costa', name: 'Viento respecto a la costa (apuntado)', get: (r) => r.j.vientoCosta || null, order: ['De frente', 'De espalda', 'De lado (izquierda)', 'De lado (derecha)'] },
   { key: 'luna', name: 'Luna', get: (r) => r.cond?.luna?.grupo, order: ['Nueva', 'Creciente', 'Llena', 'Menguante'] },
   { key: 'solunar', name: 'Periodo solunar', get: (r) => (r.cond ? (r.cond.solunar ? 'Dentro de un periodo' : 'Fuera') : null), order: ['Dentro de un periodo', 'Fuera'] },
   { key: 'mejor', name: '¿Pescasteis en la mejor franja del día?', get: (r) => (r.cond?.mejor ? (r.cond.mejor.dentro ? 'Sí' : 'No') : null), order: ['Sí', 'No'] },
@@ -542,7 +547,7 @@ function ccFactoresHtml(rows) {
     return { k, w: ACTIVIDAD.weights[k], rho: spearman(v.map((r) => r.cond.fac[k]), v.map((r) => r.piezas)), n: v.length };
   });
   return `${ccWarnings(rows)}
-  ${FACTORS.map((f) => `<section class="block"><h2>${esc(f.name)}</h2><div class="block-inner">${statTable(groupStats(f.key === 'luz' || f.key === 'momento' || f.key === 'lugar' ? rows : valid, f))}</div></section>`).join('')}
+  ${FACTORS.map((f) => `<section class="block"><h2>${esc(f.name)}</h2><div class="block-inner">${statTable(groupStats(['luz', 'momento', 'lugar', 'costa'].includes(f.key) ? rows : valid, f))}</div></section>`).join('')}
   <section class="block"><h2>Factores del calendario frente a vuestras capturas <span class="src">Para ajustar los pesos</span></h2><div class="block-inner">
     <table class="cc-tab"><thead><tr><th>Factor</th><th>Peso actual</th><th>Relación (ρ)</th><th>Salidas</th></tr></thead><tbody>
     ${rels.map((r) => `<tr><td>${ACTIVIDAD.labels[r.k]}</td><td>${Math.round(r.w * 100)} %</td><td>${r.rho == null ? '–' : fmtNum(r.rho, 2)}</td><td>${r.n}</td></tr>`).join('')}
