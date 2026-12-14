@@ -1,7 +1,7 @@
 {
   "_leeme": "Fichero de invitaciones de Pesca Galicia y Lo que hemos pescado. Lo genera la app (Ajustes → Invitaciones). Súbelo a la raíz del repositorio de Pesca Galicia sin cambiarlo.",
   "version": 1,
-  "actualizado": "2026-12-14T08:32:14.634Z",
+  "actualizado": "2026-12-14T08:32:17.189Z",
   "clavePublica": {
     "crv": "P-256",
     "ext": true,
@@ -13,8 +13,8 @@
     "y": "0jDNEDQu4lVAT9-jbOIKJxuri_uWT3VSRrdQg8QD8tY"
   },
   "revocadas": [
-    "fc6c98fec9",
     "8af9ae831e",
-    "e64ec56787"
+    "e64ec56787",
+    "fc6c98fec9"
   ]
 }
