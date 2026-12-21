@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '18',
+  version: '19',
   entornos: ['Mar', 'Puerto', 'Embarcación'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media

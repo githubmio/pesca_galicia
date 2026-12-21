@@ -20,7 +20,7 @@
 'use strict';
 
 const ACTIVIDAD = {
-  version: '18',
+  version: '19',
 
   /* Peso de cada factor (se reparten solos si falta alguno). Suman 1. */
   weights: { marea: 0.30, oleaje: 0.20, luz: 0.20, presion: 0.12, viento: 0.10, solunar: 0.08 },

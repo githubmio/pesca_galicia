@@ -554,3 +554,43 @@ button, select, input { font: inherit; color: inherit; }
 .adv-h { font-size: 15px; margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .04em; color: var(--sea); }
 .adv-list { margin: 0; padding-left: 20px; }
 .adv-list li { margin-bottom: 6px; }
+
+/* ============ ESPECIES: LUBINA, SARGO Y DORADA (v19) ============ */
+.sp-ranks { display: grid; gap: 8px; margin: 10px 0 4px; }
+.sp-rank { display: grid; grid-template-columns: 74px 1fr 34px; grid-template-areas: "n b v" "n l l"; align-items: center; column-gap: 10px; row-gap: 2px;
+  width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer; border: 2px solid var(--ink); border-left-width: 10px; border-radius: var(--radius-s); padding: 8px 10px; min-height: 56px; }
+.sp-rank-name { grid-area: n; font-size: 18px; font-weight: 800; }
+.sp-bar { grid-area: b; height: 12px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
+.sp-bar i { display: block; height: 100%; background: var(--sea); }
+.sp-rank-val { grid-area: v; font-size: 20px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.sp-rank-lab { grid-area: l; font-size: 14px; font-weight: 700; color: var(--rock); }
+.sp-safe { margin-top: 10px; }
+.sp-rank.v-good { border-left-color: #1B7F3B; }
+.sp-rank.v-fair { border-left-color: #C79100; }
+.sp-rank.v-bad { border-left-color: var(--alert); }
+.sp-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; padding: 8px 0; margin: 0 0 4px; background: var(--paper); }
+.sp-tab { flex: 1; height: 44px; border-radius: 999px; border: 2px solid var(--sea); background: var(--paper); color: var(--sea); font-weight: 800; font-size: 16px; cursor: pointer; }
+.sp-tab[aria-selected="true"] { background: var(--sea); color: var(--paper); }
+.sp-print-title { display: none; }
+.sp-pros li::marker { content: '+ '; color: #1B7F3B; font-weight: 800; }
+.sp-cons li::marker { content: '− '; color: var(--alert); font-weight: 800; }
+.sp-clave { font-weight: 800; margin: 0 0 8px; }
+.sp-cal { list-style: none; margin: 6px 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.sp-m { border: 1px solid #E0C34A; border-radius: 4px; padding: 4px 2px; text-align: center; font-size: 11px; line-height: 1.2; background: var(--paper); }
+.sp-m b { display: block; font-size: 13px; }
+.sp-m.r1, .sp-m.r1_5 { background: #F3F3F3; color: var(--rock); }
+.sp-m.r2, .sp-m.r2_5 { background: #FFF2C2; }
+.sp-m.r3 { background: #DDF1E3; }
+.sp-m.r4 { background: #B9E3C6; }
+.sp-m.r5 { background: #1B7F3B; color: #fff; }
+.sp-m.now { outline: 3px solid var(--ink); outline-offset: -1px; }
+.sp-tab-ref { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 14px; }
+.sp-tab-ref th, .sp-tab-ref td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #E0C34A; }
+.sp-tab-ref th { width: 38%; font-weight: 800; }
+.sp-note { font-size: 13px; color: var(--rock); }
+@media print {
+  .sp-tabs { display: none !important; }
+  .sp-panel[hidden] { display: block !important; }
+  .sp-print-title { display: block; font-size: 20px; margin: 12px 0 4px; break-after: avoid; }
+  .sp-rank, .sp-cal { break-inside: avoid; }
+}

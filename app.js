@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '18';
-const APP_DATE = '14 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '19';
+const APP_DATE = '21 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -687,6 +687,12 @@ async function fetchAll(q) {
     ? fetchActivityData(q, marineP.catch(() => null), port, s).catch((e) => { console.warn('[Pesca Galicia] Actividad:', e); return null; })
     : Promise.resolve(null);
 
+  // Oleaje de los dos días anteriores, para saber si se viene de un temporal (pestaña Especies)
+  const prevWavesP = marineP
+    .then((m) => fetchMarine([m.cell || { lat: q.lat, lon: q.lon }], q.date, 'wave_height', { start: addDays(q.date, -2), end: addDays(q.date, -1) }))
+    .then((r) => r[0]?.hourly || null)
+    .catch(() => null);
+
   const [fc, marine, mgFc, tides, pressure, isobars] = await Promise.allSettled([
     fetchForecast(q.lat, q.lon, q.date),
     marineP,
@@ -713,6 +719,7 @@ async function fetchAll(q) {
     port: { name: port.name, lat: port.lat, lon: port.lon, distKm: port.distKm, springRange: port.springRange },
     forecast: fc.value,
     marine: marine.status === 'fulfilled' ? marine.value : null,
+    prevWaves: await prevWavesP,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
     tides: tides.status === 'fulfilled' ? (() => {
       const t = addCoefficients(tides.value, port.springRange);
@@ -883,7 +890,7 @@ const RES_TABS = [
   { key: 'mapa', name: 'Mapa' },
   { key: 'barometro', name: 'Barómetro' },
   { key: 'mar', name: 'Viento y mar' },
-  { key: 'lubina', name: 'Lubina' },
+  { key: 'especies', name: 'Especies' },
   { key: 'mareas', name: 'Mareas y luna' },
   { key: 'batimetria', name: 'Batimetría' },
 ];
@@ -954,11 +961,9 @@ function render(q, d, fromCache) {
     ['Resumen del día', 'mapa', () => blockA(q, d)],
     ['Lubina: presión', 'barometro', () => blockLubina(q, d, 'presion')],
     ['Isobaras', 'barometro', () => blockIsobars(q, d)],
-    ['Lubina: agua y ola', 'lubina', () => blockLubina(q, d, 'mar')],
     ['Viento y oleaje', 'mar', () => blockB(q, d)],
     ['Mar de fondo', 'mar', () => blockSwell(q, d)],
-    ['Lubina: dónde, cuándo y cómo', 'lubina', () => blockLubina(q, d, 'consejos')],
-    ['Consejos para la lubina', 'lubina', () => blockTips()],
+    ['Especies', 'especies', () => blockEspecies(q, d)],
     ['Mareas', 'mareas', () => blockC(q, d)],
     ['Luna y sol', 'mareas', () => blockD(q)],
     ['Batimetría', 'batimetria', () => blockBathy()],
@@ -1082,15 +1087,25 @@ function sparkline(ts, ps, tMark) {
   </figure>`;
 }
 
-/** Condiciones de tu horario para los consejos de lubina (LUBINA.advice) */
-function lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) {
+/**
+ * Condiciones de tu horario para los consejos de especies (LUBINA.advice y ESPECIES).
+ * Devuelve c = { wMax, wAvg, period, sst, swellH, swellT, wind:{v, gust, dir, rel}, tides, phases,
+ *   tideSeg:[{estado, desde, hasta, min}], light:[{cat, desde, hasta, min}], sun, coef, rain,
+ *   prevMax, zona, month, r0, r1 }
+ */
+function speciesConditions(q, d) {
+  const dayStart = naiveMs(`${q.date}T00:00`);
+  const r0 = dayStart + q.from * H, r1 = dayStart + q.to * H;
   const mh = d.marine?.hourly, fh = d.forecast?.hourly;
   const inWin = (t) => t >= r0 && t <= r1;
   const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-  const per = [], wsp = [], gst = [], dirs = [], wav = [];
+  const per = [], wsp = [], gst = [], dirs = [], wav = [], sst = [], swH = [], swT = [];
   (mh?.time || []).forEach((t, i) => { const ms = naiveMs(t); if (!inWin(ms)) return;
     if (mh.wave_period?.[i] != null) per.push(mh.wave_period[i]);
-    if (mh.wave_height?.[i] != null) wav.push(mh.wave_height[i]); });
+    if (mh.wave_height?.[i] != null) wav.push(mh.wave_height[i]);
+    if (mh.sea_surface_temperature?.[i] != null) sst.push(mh.sea_surface_temperature[i]);
+    if (mh.swell_wave_height?.[i] != null) swH.push(mh.swell_wave_height[i]);
+    if (mh.swell_wave_period?.[i] != null) swT.push(mh.swell_wave_period[i]); });
   (fh?.time || []).forEach((t, i) => { const ms = naiveMs(t); if (!inWin(ms)) return;
     if (fh.wind_speed_10m?.[i] != null) wsp.push(fh.wind_speed_10m[i]);
     if (fh.wind_gusts_10m?.[i] != null) gst.push(fh.wind_gusts_10m[i]);
@@ -1101,9 +1116,10 @@ function lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) {
     const a = dir == null ? 90 : angDiff(dir, coastFacing(q.lat, q.lon).deg);
     wind = { v: mean(wsp), gust: gst.length ? Math.max(...gst) : null, dir: compass(dir), rel: a < 60 ? 'on' : a > 120 ? 'off' : 'lat' };
   }
-  const ex = (d.tides?.extremes || []).filter((e) => e.t > r0 - 9 * H && e.t < r1 + 9 * H);
+  const all = d.tides?.extremes || [];
+  const ex = all.filter((e) => e.t > r0 - 9 * H && e.t < r1 + 9 * H);
   const tides = ex.map((e) => ({ ...e, hm: naiveHM(e.t), inWin: inWin(e.t) }));
-  // Tramos de marea del consejo, recortados a tu horario (30 min como mínimo)
+  // Tramos de marea del consejo de lubina, recortados a tu horario (30 min como mínimo)
   const phases = [];
   const add = (fase, a, b) => { const x = Math.max(a, r0), y = Math.min(b, r1); if (y - x >= 30 * 60000) phases.push({ fase, t: x, desde: naiveHM(x), hasta: naiveHM(y) }); };
   ex.forEach((e, i) => {
@@ -1114,13 +1130,57 @@ function lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) {
     } else add('pleamar', e.t - H, e.t + H);
   });
   phases.sort((a, b) => a.t - b.t);
+
+  // Tramos de 15 min de tu horario: estado de la marea y franja de luz, agrupados
+  const step = 15 * 60000, seg = (arr, key, val, t) => {
+    const last = arr[arr.length - 1];
+    if (last && last[key] === val && last.b === t) { last.b = t + step; last.min += 15; }
+    else arr.push({ [key]: val, a: t, b: t + step, min: 15 });
+  };
+  let tideSeg = null;
+  if (ex.length) {
+    tideSeg = [];
+    for (let t = r0; t < r1; t += step) {
+      const prev = [...ex].reverse().find((e) => e.t <= t), next = ex.find((e) => e.t > t);
+      let st = null;
+      if ((prev && t - prev.t <= H && prev.type === 'low') || (next && next.t - t <= H && next.type === 'low')) st = 'bajamar';
+      else if ((prev && t - prev.t <= H && prev.type === 'high') || (next && next.t - t <= H && next.type === 'high')) st = 'pleamar';
+      else if (next) st = next.type === 'high' ? 'subiendo' : next.t - t <= 2 * H ? 'antesBajamar' : 'bajando';
+      else if (prev) st = prev.type === 'low' ? 'subiendo' : 'bajando';
+      if (st) seg(tideSeg, 'estado', st, t);
+    }
+  }
   let sun = { sr: null, ss: null, srIn: false, ssIn: false };
+  const light = [];
   if (typeof SunCalc !== 'undefined') {
     const st = SunCalc.getTimes(naiveToDate(naiveMs(`${q.date}T12:00`)), q.lat, q.lon);
-    const sr = toNaive(st.sunrise), ss = toNaive(st.sunset);
+    const sr = toNaive(st.sunrise), ss = toNaive(st.sunset), noon = toNaive(st.solarNoon);
     sun = { sr, ss, srIn: sr >= r0 - 45 * 60000 && sr <= r1, ssIn: ss >= r0 && ss <= r1 + 45 * 60000 };
+    for (let t = r0; t < r1; t += step) {
+      const m = t + step / 2;
+      const cat = m >= sr - H && m < sr + 1.5 * H ? 'amanecer' : m >= ss - 1.5 * H && m < ss + H ? 'atardecer'
+        : m < sr - H ? 'madrugada' : m >= ss + H ? 'noche' : Math.abs(m - noon) <= 1.5 * H ? 'mediodia' : 'dia';
+      seg(light, 'cat', cat, t);
+    }
   }
-  const A = LUBINA.advice({ wMax, wAvg: mean(wav), period: mean(per), sst: sstAvg, wind, tides, phases, sun, month: +q.date.slice(5, 7), r0, r1 });
+  const fix = (a) => a.forEach((x) => { x.desde = naiveHM(x.a); x.hasta = naiveHM(x.b); });
+  if (tideSeg) fix(tideSeg); fix(light);
+  const coefs = ex.filter((e) => e.coef != null && naiveYMD(e.t) === q.date).map((e) => e.coef);
+  const pw = d.prevWaves?.wave_height?.filter((v) => v != null) || [];
+  return {
+    wMax: wav.length ? Math.max(...wav) : null, wAvg: mean(wav), period: mean(per), sst: mean(sst),
+    swellH: swH.length ? Math.max(...swH) : null, swellT: mean(swT),
+    wind, tides, phases, tideSeg, light, sun,
+    coef: coefs.length ? Math.max(...coefs) : null,
+    rain: d.forecast?.daily?.precipitation_sum?.[0] ?? null,
+    prevMax: pw.length ? Math.max(...pw) : null,
+    zona: typeof ESPECIES !== 'undefined' ? ESPECIES.zona(q.lat, q.lon) : null,
+    month: +q.date.slice(5, 7), from: q.from, to: q.to, r0, r1,
+  };
+}
+
+/** Lista «Dónde / Cuándo / Cómo» para tu horario */
+function adviceHtml(q, A) {
   const sec = (t, arr) => (arr.length ? `<h3 class="adv-h">${t}</h3><ul class="adv-list">${arr.map((x) => `<li>${x}</li>`).join('')}</ul>` : '');
   return `<div class="advice">
     <p class="adv-intro">Para tu horario, <b>${pad2(q.from)}:00–${pad2(q.to)}:00</b>, según la previsión:</p>
@@ -1128,9 +1188,87 @@ function lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) {
   </div>`;
 }
 
-/** Consejos generales de lubina, siempre desplegados (al final de «Viento y mar») */
+/** Consejos de lubina para tu horario: reglas de lubina.js + guía de especies */
+function lubinaAdviceHtml(q, d) {
+  const c = speciesConditions(q, d);
+  const A = LUBINA.advice(c);
+  if (typeof ESPECIES !== 'undefined') {
+    const B = ESPECIES.advice('lubina', c);
+    // Horas en orden: primero lo general de lubina.js, luego los tramos con hora, luego el resto
+    const timed = (x) => /^<b>\d\d:\d\d/.test(x);
+    const all = [...A.cuando, ...B.cuando];
+    A.donde = [...B.donde, ...A.donde];
+    A.cuando = [...A.cuando.filter((x) => !timed(x)), ...all.filter(timed).sort((x, y) => x.slice(3, 8).localeCompare(y.slice(3, 8))), ...B.cuando.filter((x) => !timed(x))];
+    A.como = [...A.como, ...B.como];
+  }
+  return adviceHtml(q, A);
+}
+
+/** Consejos generales de lubina, siempre desplegados (subpestaña Lubina de «Especies») */
 function blockTips() {
   return `<section class="block"><h2>Consejos para la lubina <span class="src">Referencia</span></h2><div class="block-inner"><div class="tips">${LUBINA.TIPS_HTML}</div></div></section>`;
+}
+
+/* ----- Pestaña «Especies»: lubina, sargo y dorada (reglas en especies.js) ----- */
+function blockEspecies(q, d) {
+  if (typeof ESPECIES === 'undefined') return '<section class="block"><h2>Especies</h2><div class="block-inner"><p class="note warn">Falta especies.js: sube la carpeta completa.</p></div></section>';
+  const c = speciesConditions(q, d);
+  const E = ESPECIES, list = E.LIST.map((x) => ({ ...x, ev: E.evaluate(x.key, c) }));
+  const order = [...list].sort((a, b) => b.ev.score - a.ev.score);
+  const cur = list.some((x) => x.key === state.spTab) ? state.spTab : order[0].key;
+  state.spTab = cur;
+  const safety = E.safety(c), scen = E.scenarios(c);
+  const where = c.zona ? `${c.zona.name}` : 'tu punto';
+  const rank = order.map((x) => `
+      <button type="button" class="sp-rank v-${x.ev.level}" data-go-sp="${x.key}">
+        <span class="sp-rank-name">${x.name}</span>
+        <span class="sp-bar"><i style="width:${x.ev.score}%"></i></span>
+        <span class="sp-rank-val">${x.ev.score}</span>
+        <span class="sp-rank-lab">${x.ev.label}</span>
+      </button>`).join('');
+  const top = `
+  <section class="block">
+    <h2>¿Qué especie buscar? <span class="src">Orientativo</span></h2>
+    <div class="block-inner">
+      <p class="adv-intro">Tu horario, <b>${pad2(q.from)}:00–${pad2(q.to)}:00</b>, en ${esc(where)}. Nota de 0 a 100 según la época, la mar, la luz, la marea, el viento y el agua. Toca una especie para ver sus consejos.</p>
+      <div class="sp-ranks">${rank}</div>
+      ${safety.length ? `<div class="verdict v-bad sp-safe"><div class="v-head"><span class="v-label">Seguridad</span></div><ul class="adv-list">${safety.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      ${scen.length ? `<h3 class="adv-h">Situaciones de la guía que encajan</h3><ul class="adv-list">${scen.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
+    </div>
+  </section>`;
+  const tabs = `<div class="sp-tabs" role="tablist" aria-label="Especies">${list.map((x) => `<button type="button" role="tab" class="sp-tab" data-sp="${x.key}" aria-selected="${x.key === cur}">${x.name}</button>`).join('')}</div>`;
+  const art = E.ART;
+  const panel = (x) => {
+    const ev = x.ev, M = E.mes(x.key, c.month);
+    const verdict = `
+    <section class="block">
+      <h2>${x.name} hoy <span class="src">Orientativo</span></h2>
+      <div class="block-inner">
+        <div class="verdict v-${ev.level}">
+          <div class="v-head"><span class="v-label">${x.name} · ${esc(M.name)}</span><span class="v-val">${ev.score}/100</span></div>
+          <p class="v-text">${ev.label} para ${art[x.key]}</p>
+          ${ev.pros.length ? `<h3 class="adv-h">A favor</h3><ul class="adv-list sp-pros">${ev.pros.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+          ${ev.cons.length ? `<h3 class="adv-h">En contra</h3><ul class="adv-list sp-cons">${ev.cons.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+        </div>
+      </div>
+    </section>`;
+    let adv;
+    if (x.key === 'lubina') adv = safeBlock('Lubina: dónde, cuándo y cómo', () => blockLubina(q, d, 'consejos')) + safeBlock('Lubina: agua y ola', () => blockLubina(q, d, 'mar'));
+    else adv = safeBlock(`${x.name}: dónde, cuándo y cómo`, () => `<section class="block"><h2>${x.name}: dónde, cuándo y cómo <span class="src">Orientativo</span></h2><div class="block-inner">${adviceHtml(q, E.advice(x.key, c))}</div></section>`);
+    const ref = safeBlock(`Resumen: ${x.name}`, () => `<section class="block"><h2>Resumen: ${x.name.toLowerCase()} <span class="src">Guía</span></h2><div class="block-inner"><div class="tips sp-ref">${E.summaryHtml(x.key, c.month)}</div></div></section>`);
+    const extra = x.key === 'lubina' ? safeBlock('Consejos para la lubina', () => blockTips()) : '';
+    return `<div class="sp-panel" data-sp="${x.key}" role="tabpanel"${x.key === cur ? '' : ' hidden'}>
+      <h2 class="sp-print-title">${x.name}</h2>${verdict}${adv}${ref}${extra}</div>`;
+  };
+  const norma = `<section class="block"><h2>Normativa básica <span class="src">Guía</span></h2><div class="block-inner"><div class="tips">${E.NORMATIVA_HTML}</div></div></section>`;
+  return top + tabs + list.map(panel).join('') + norma;
+}
+
+/** Cambia de subpestaña dentro de «Especies» */
+function showSpTab(key) {
+  state.spTab = key;
+  document.querySelectorAll('#resBody .sp-panel').forEach((p) => { p.hidden = p.dataset.sp !== key; });
+  document.querySelectorAll('#resBody .sp-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sp === key)));
 }
 
 /**
@@ -1203,7 +1341,7 @@ function blockLubina(q, d, part = 'all') {
       ${verdict('Agua', sstAvg != null ? `${fmtNum(sstAvg, 1)} °C` : '–', T)}
       ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}`;
   const presionHtml = pressureHtml;
-  const adviceHtml = part === 'consejos' ? lubinaAdviceHtml(q, d, { wMax, sstAvg, r0, r1 }) : '';
+  const adviceHtml = part === 'consejos' ? lubinaAdviceHtml(q, d) : '';
   const title = part === 'consejos' ? 'Lubina: dónde, cuándo y cómo' : part === 'mar' ? 'Lubina: agua y ola' : part === 'presion' ? 'Lubina: presión' : 'Lubina';
   return `
   <section class="block">
@@ -1966,7 +2104,10 @@ function checkVersions() {
   const actV = typeof ACTIVIDAD !== 'undefined' ? (ACTIVIDAD.version || '?') : null;
   const capV = typeof CAPTURAS !== 'undefined' ? (CAPTURAS.version || '?') : null;
   const invV = typeof INV !== 'undefined' ? (INV.version || '?') : null;
+  const espV = typeof ESPECIES !== 'undefined' ? (ESPECIES.version || '?') : null;
   const problems = [];
+  if (espV === null) problems.push('falta especies.js');
+  else if (espV !== APP_VERSION) problems.push(`especies.js es de la versión ${espV}`);
   if (invV === null) problems.push('falta invitaciones.js');
   else if (invV !== APP_VERSION) problems.push(`invitaciones.js es de la versión ${invV}`);
   if (capV === null) problems.push('falta capturas.js');
@@ -2093,6 +2234,12 @@ function init() {
   });
   on('#btnPdf', 'click', exportPdf);
   on('#resTabs', 'click', (e) => { const b = e.target.closest('.res-tab'); if (b) showResTab(b.dataset.tab); });
+  on('#resBody', 'click', (e) => {
+    const b = e.target.closest('.sp-tab, [data-go-sp]');
+    if (!b) return;
+    showSpTab(b.dataset.sp || b.dataset.goSp);
+    if (b.dataset.goSp) document.querySelector('#resBody .sp-tabs')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
   on('#resTabs', 'keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const i = RES_TABS.findIndex((t) => t.key === state.resTab);
