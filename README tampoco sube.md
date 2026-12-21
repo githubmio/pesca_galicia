@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 19)
+# Pesca Galicia — PWA (versión 20)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -88,7 +88,7 @@ La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fu
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
 
-## 2d. Especies: lubina, sargo y dorada (versión 19)
+## 2d. Especies: lubina, sargo y dorada (versión 20)
 
 La pestaña **Especies** (antes «Lubina») se basa en la guía «Pesca en el mar en Galicia: lubina, sargo y dorada». Todo está en `especies.js` y es orientativo.
 
@@ -307,14 +307,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="19">` y el texto "Versión de la app: 19 (21 dic 2026)"
+- `index.html`: `<meta name="app-version" content="20">` y el texto "Versión de la app: 20 (21 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v19'`
+- `sw.js`: `VERSION = 'pg-v20'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

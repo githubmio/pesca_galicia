@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '19',
+  version: '20',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil
@@ -147,12 +147,24 @@ function showGate(msg = '') {
       <textarea id="invCode" rows="3" placeholder="Pega aquí el enlace o el código" aria-label="Enlace o código de invitación"></textarea>
       <p id="invMsg" class="inv-msg" aria-live="polite"></p>
       <button id="invGo" class="btn primary full" type="button">Entrar</button>
+      <details class="inv-owner">
+        <summary>¿Eres el dueño de la app?</summary>
+        <p>Si has borrado los datos del navegador o cambiado de móvil, restaura la copia de las llaves que guardaste (el fichero <b>llaves_pesca_galicia_….json</b>).</p>
+        <label class="btn secondary full cc-file">Restaurar copia de las llaves<input id="invGateRestore" type="file" accept=".json,application/json" hidden></label>
+      </details>
     </div>`;
     document.body.appendChild(g);
     g.querySelector('#invGo').addEventListener('click', async () => {
       const t = extractToken(g.querySelector('#invCode').value);
       if (!t) { g.querySelector('#invMsg').textContent = 'Eso no parece un enlace ni un código de invitación.'; return; }
       await checkAccess(t);
+    });
+    g.querySelector('#invGateRestore').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; e.target.value = '';
+      if (!f) return;
+      const msg = g.querySelector('#invMsg');
+      try { msg.textContent = await restoreOwnerKeys(await f.text()); await checkAccess(); }
+      catch (err) { msg.textContent = err.message; }
     });
   }
   g.querySelector('#invMsg').textContent = msg;
@@ -182,6 +194,34 @@ function welcome(data, token) {
     el.querySelector('button').onclick = () => el.remove();
     document.body.appendChild(el);
   }
+}
+
+/**
+ * Restaura la copia de las llaves desde la pantalla de entrada.
+ * Solo se acepta si la llave pública es la publicada en invitaciones.json y la
+ * privada firma de verdad con ella (así no basta con copiar la llave pública).
+ */
+async function restoreOwnerKeys(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { throw new Error('Ese fichero no es una copia de las llaves.'); }
+  if (!j?.priv?.d || !j?.pub?.x) throw new Error('Ese fichero no es una copia de las llaves.');
+  const cfg = await loadInviteConfig();
+  if (cfg.pub && JSON.stringify({ x: j.pub.x, y: j.pub.y }) !== JSON.stringify({ x: cfg.pub.x, y: cfg.pub.y })) {
+    throw new Error('Esa copia es de otras llaves: no coincide con la que está publicada en invitaciones.json.');
+  }
+  try {
+    const algo = { name: 'ECDSA', namedCurve: 'P-256' };
+    const priv = await crypto.subtle.importKey('jwk', j.priv, algo, false, ['sign']);
+    const pub = await crypto.subtle.importKey('jwk', cfg.pub || j.pub, algo, false, ['verify']);
+    const probe = crypto.getRandomValues(new Uint8Array(32)), h = { name: 'ECDSA', hash: 'SHA-256' };
+    if (!await crypto.subtle.verify(h, pub, await crypto.subtle.sign(h, priv, probe), probe)) throw new Error();
+  } catch { throw new Error('La llave privada de esa copia no es válida.'); }
+  invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created });
+  invSet(INV.ls.list, j.lista || []);
+  invSet(INV.ls.purged, j.eliminadas || []);
+  if (j.lqUrl) invSet(INV.ls.lqUrl, j.lqUrl);
+  setTimeout(() => toast('Llaves restauradas: vuelves a entrar como dueño en las dos apps.', 6000), 300);
+  return 'Llaves restauradas.';
 }
 
 /* ---------- pantalla del dueño: crear y revocar invitaciones ---------- */

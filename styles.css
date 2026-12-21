@@ -594,3 +594,7 @@ button, select, input { font: inherit; color: inherit; }
   .sp-print-title { display: block; font-size: 20px; margin: 12px 0 4px; break-after: avoid; }
   .sp-rank, .sp-cal { break-inside: avoid; }
 }
+/* Pantalla de entrada: el dueño restaura su copia de las llaves (v20) */
+.inv-owner { margin-top: 16px; text-align: left; font-size: 15px; }
+.inv-owner summary { cursor: pointer; font-weight: 800; padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
+.inv-owner .btn { margin-top: 6px; box-sizing: border-box; width: 100%; display: flex; justify-content: center; align-items: center; }
