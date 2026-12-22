@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '21',
+  version: '22',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil
@@ -216,7 +216,7 @@ async function restoreOwnerKeys(text) {
     const probe = crypto.getRandomValues(new Uint8Array(32)), h = { name: 'ECDSA', hash: 'SHA-256' };
     if (!await crypto.subtle.verify(h, pub, await crypto.subtle.sign(h, priv, probe), probe)) throw new Error();
   } catch { throw new Error('La llave privada de esa copia no es válida.'); }
-  invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created });
+  invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created, ...(j.dataKey ? { dataKey: j.dataKey } : {}) });
   invSet(INV.ls.list, j.lista || []);
   invSet(INV.ls.purged, j.eliminadas || []);
   if (j.lqUrl) invSet(INV.ls.lqUrl, j.lqUrl);
@@ -232,6 +232,17 @@ async function createKeys() {
   invSet(INV.ls.admin, { priv, pub, created: new Date().toISOString() });
   invSet(INV.ls.list, []);
   invSet(INV.ls.purged, []);
+}
+
+/**
+ * Llave de datos (AES-256) del dueño: cifra lo pescado que publica «Lo que hemos pescado»
+ * (datos.json). Solo la llevan las invitaciones con «Puede ver lo pescado». Va en la copia de las llaves.
+ */
+function ensureDataKey() {
+  const admin = invGet(INV.ls.admin);
+  if (!admin) throw new Error('Faltan las llaves del dueño');
+  if (!admin.dataKey) { admin.dataKey = b64u(crypto.getRandomValues(new Uint8Array(32))); invSet(INV.ls.admin, admin); }
+  return admin.dataKey;
 }
 
 async function signInvite(data) {
@@ -417,7 +428,7 @@ async function renderInvites() {
           <ol class="inv-steps">
             <li>Abre <b>github.com/settings/personal-access-tokens/new</b> (en el móvil, mejor en modo «sitio de escritorio»).</li>
             <li><b>Token name</b>: «Invitaciones Pesca Galicia». <b>Expiration</b>: la más larga que te deje; cuando caduque, crea otra igual.</li>
-            <li><b>Repository access</b> → <b>Only select repositories</b> → elige <b>${esc(ghRepoGuess().split('/')[1] || 'pesca_galicia')}</b>.</li>
+            <li><b>Repository access</b> → <b>Only select repositories</b> → elige <b>${esc(ghRepoGuess().split('/')[1] || 'pesca_galicia')}</b> y también el de «Lo que hemos pescado», para que esa app pueda publicar lo pescado cifrado.</li>
             <li><b>Permissions</b> → <b>Repository permissions</b> → <b>Contents</b> → <b>Read and write</b>. Nada más.</li>
             <li><b>Generate token</b>, copia el texto que empieza por <code>github_pat_</code> y pégalo aquí abajo.</li>
           </ol>
@@ -437,13 +448,15 @@ async function renderInvites() {
         <label class="field"><span>Puede usar la app</span><select id="invExp">
           <option value="">Siempre</option><option value="1">1 día</option><option value="7">1 semana</option><option value="30">1 mes</option><option value="365">1 año</option></select></label>
       </div>
+      <label class="inv-data" id="invDataRow"><input id="invData" type="checkbox">
+        <span><b>Puede ver lo pescado</b> en «Lo que hemos pescado» (tus jornadas y capturas). Sin marcar, esa persona ve la app vacía, solo con lo que apunte ella.</span></label>
       <button id="invNew" class="btn primary full" type="button">Crear invitación</button>
       <div id="invOut"></div>
     </div></section>
     <section class="block"><h2>Invitaciones creadas <span class="src">${list.filter((x) => !x.revocada).length} activas</span></h2><div class="block-inner">
       ${list.length ? `<ul class="inv-list">${list.slice().reverse().map((x) => `
         <li class="${x.revocada ? 'is-rev' : ''}">
-          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>Creada ${esc(x.c)}${x.t ? ` · activar antes del ${esc(fmtWhen(x.t))}` : ''}${x.x ? ` · hasta ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
+          <div><b>${esc(x.n || 'Sin nombre')}</b> · ${esc(INV.apps[x.a])}<br><small>${x.a !== 'pg' ? (x.k ? '<b class="ok-text">ve lo pescado</b> · ' : 'app vacía · ') : ''}Creada ${esc(x.c)}${x.t ? ` · activar antes del ${esc(fmtWhen(x.t))}` : ''}${x.x ? ` · hasta ${esc(x.x)}` : ''}${x.revocada ? (published && cfg.online && !pubRev.has(x.id) ? ' · <b class="warn-text">anulada, falta subir</b>' : ' · <b>anulada</b>') : (published && cfg.online && pubRev.has(x.id) ? ' · <b class="warn-text">reactivada, falta subir</b>' : '')}</small></div>
           <div class="inv-acts">${x.revocada
             ? `<button class="btn secondary sm" data-unrev="${esc(x.id)}" type="button">Reactivar</button><button class="btn secondary sm danger" data-del="${esc(x.id)}" type="button">Eliminar</button>`
             : `<button class="btn secondary sm" data-show="${esc(x.id)}" type="button">Ver QR</button><button class="btn secondary sm danger" data-rev="${esc(x.id)}" type="button">Anular</button>`}</div>
@@ -496,7 +509,7 @@ function bindInvites() {
       try {
         const j = JSON.parse(r.result);
         if (!j.priv?.d || !j.pub?.x) throw new Error();
-        invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created });
+        invSet(INV.ls.admin, { priv: j.priv, pub: j.pub, created: j.created, ...(j.dataKey ? { dataKey: j.dataKey } : {}) });
         invSet(INV.ls.list, j.lista || []);
         invSet(INV.ls.purged, j.eliminadas || []);
         if (j.lqUrl) invSet(INV.ls.lqUrl, j.lqUrl);
@@ -539,6 +552,8 @@ function bindInvites() {
     invSet(INV.ls.lqUrl, u || null);
     e.target.value = u;
   });
+  const dataRow = () => { const r = $('#invDataRow'); if (r) r.hidden = $('#invApp').value === 'pg'; };
+  body.querySelector('#invApp')?.addEventListener('change', dataRow); dataRow();
   body.querySelector('#invNew')?.addEventListener('click', async () => {
     const a = $('#invApp').value;
     const lq = invGet(INV.ls.lqUrl);
@@ -550,6 +565,7 @@ function bindInvites() {
       x: days ? (typeof addDays === 'function' ? addDays(todayYMD(), days) : null) : null,
     };
     if (a === 'ambas') data.l = lq;
+    if (a !== 'pg' && $('#invData').checked) data.k = ensureDataKey();   // podrá descifrar lo pescado
     const act = +$('#invAct').value;
     if (act) data.t = Date.now() + act * 60000;
     const rec = { ...data, token: await signInvite(data), revocada: false };

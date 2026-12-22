@@ -638,3 +638,7 @@ button, select, input { font: inherit; color: inherit; }
 .tr-mid { background: #FFF2C2; }
 .tr-bad { background: #F7D4CF; }
 .tr-tides td { line-height: 1.5; }
+/* Invitación: casilla «Puede ver lo pescado» (v22) */
+.inv-data { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 12px; font-size: 15px; line-height: 1.4; cursor: pointer; }
+.inv-data[hidden] { display: none; }
+.inv-data input { width: 24px; height: 24px; flex: none; margin-top: 1px; accent-color: var(--sea); }

@@ -9,7 +9,6 @@
 *.odt
 documentacion/
 clave.txt
-README.md
 
 # Archivos del sistema
 .DS_Store
