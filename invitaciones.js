@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '22',
+  version: '23',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil
@@ -605,7 +605,18 @@ function bindInvites() {
   body.querySelectorAll('[data-unrev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.unrev, false)));
 }
 
+/** Botón de Ajustes para abrir «Lo que hemos pescado» (invitados de las dos apps y el dueño) */
+function updLqLink() {
+  const a = document.getElementById('btnOpenLq'); if (!a) return;
+  let u = null;
+  if (inv.state === 'guest') u = inv.data?.a === 'ambas' ? inv.data.l : null;
+  else u = invGet(INV.ls.lqUrl);
+  a.hidden = !u;
+  if (u) a.href = u;   // misma dirección web: la app de capturas usa la invitación guardada aquí
+}
+
 function initInvites() {
+  document.getElementById('btnSettings')?.addEventListener('click', updLqLink);
   // Sin esperar a la red: si ya se sabe que la app es privada y no hay invitación, la puerta sale al momento
   const pub = invGet(INV.ls.pub), admin = invGet(INV.ls.admin);
   if (pub && !invGet(INV.ls.token) && !extractToken(location.hash) && !(admin && JSON.stringify(admin.pub) === JSON.stringify(pub))) showGate();

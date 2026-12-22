@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 22)
+# Pesca Galicia — PWA (versión 23)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -90,7 +90,7 @@ Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El d
 
 ## 2f. Invitaciones que ven lo pescado (versión 22)
 
-Al crear una invitación para «Lo que hemos pescado» (o las dos apps) hay una casilla **«Puede ver lo pescado»**. Si se marca, la invitación lleva la **llave de datos** del dueño (`admin.dataKey`, AES-256, se crea la primera vez) y esa persona puede leer el `datos.json` cifrado que publica la app de capturas. Sin marcar, ve la app vacía. La lista muestra «ve lo pescado» o «app vacía». La llave de datos va en la copia de las llaves y se conserva al restaurarla. Para que la app de capturas publique sola, la llave de GitHub necesita acceso también a su repositorio.
+Al crear una invitación para «Lo que hemos pescado» (o las dos apps) hay una casilla **«Puede ver lo pescado»**. Si se marca, la invitación lleva la **llave de datos** del dueño (`admin.dataKey`, AES-256, se crea la primera vez) y esa persona puede leer el `datos.json` cifrado que publica la app de capturas. Sin marcar, ve la app vacía. La lista muestra «ve lo pescado» o «app vacía». Desde la versión 23, Ajustes tiene el botón **«Abrir «Lo que hemos pescado»»** para los invitados de las dos apps y para el dueño: como las dos apps están en la misma dirección web, la app de capturas usa la invitación guardada en Pesca Galicia. La llave de datos va en la copia de las llaves y se conserva al restaurarla. Para que la app de capturas publique sola, la llave de GitHub necesita acceso también a su repositorio.
 
 ## 2e. Tendencias de 7 días y orden de pestañas (versión 21)
 
@@ -324,14 +324,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="22">` y el texto "Versión de la app: 22 (22 dic 2026)"
+- `index.html`: `<meta name="app-version" content="23">` y el texto "Versión de la app: 23 (22 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v22'`
+- `sw.js`: `VERSION = 'pg-v23'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

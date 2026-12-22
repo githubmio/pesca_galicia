@@ -8,7 +8,6 @@
 *.pdf
 *.odt
 documentacion/
-clave.txt
 
 # Archivos del sistema
 .DS_Store
