@@ -10,7 +10,7 @@
 'use strict';
 
 const ESPECIES = {
-  version: '20',
+  version: '21',
 
   ART: { lubina: 'la lubina', sargo: 'el sargo', dorada: 'la dorada' },
   LIST: [

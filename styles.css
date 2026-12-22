@@ -598,3 +598,43 @@ button, select, input { font: inherit; color: inherit; }
 .inv-owner { margin-top: 16px; text-align: left; font-size: 15px; }
 .inv-owner summary { cursor: pointer; font-weight: 800; padding: 8px 0; min-height: 44px; display: flex; align-items: center; }
 .inv-owner .btn { margin-top: 6px; box-sizing: border-box; width: 100%; display: flex; justify-content: center; align-items: center; }
+
+/* ============ TENDENCIAS: 7 DÍAS (v21) ============ */
+.tr-fig { margin: 10px 0 4px; }
+.tr-chart { width: 100%; height: auto; display: block; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-s); }
+.tr-fig figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--rock); margin-top: 4px; }
+.tr-fig .k { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.tr-tick { font-size: 9px; fill: #4A5560; font-family: inherit; }
+.tr-day { stroke: #C9D3DB; stroke-width: 1; }
+.tr-ref { stroke: #8A96A0; stroke-width: 1; stroke-dasharray: 4 3; }
+.tr-now { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.tr-arrow { fill: var(--ink); }
+.tr-p, .tr-w, .tr-g, .tr-h, .tr-s, .tr-s2, .tr-t { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.tr-p { stroke: #0E2A47; }
+.tr-w { stroke: #0E2A47; }
+.tr-g { stroke: #C0392B; stroke-width: 1.3; stroke-dasharray: 3 2; }
+.tr-h { stroke: #0E2A47; }
+.tr-s { stroke: #1F6FB2; }
+.tr-s-area { fill: #1F6FB2; opacity: .22; stroke: none; }
+.tr-s2 { stroke: #1F6FB2; stroke-width: 1.3; stroke-dasharray: 4 2; }
+.tr-t { stroke: #1F6FB2; stroke-width: 1.5; }
+.tr-t-area { fill: #1F6FB2; opacity: .15; stroke: none; }
+.tr-hi { fill: #C79100; stroke: #fff; stroke-width: .8; }
+.tr-lo { fill: #0E2A47; stroke: #fff; stroke-width: .8; }
+.tr-k-p, .tr-k-w, .tr-k-h { background: #0E2A47; }
+.tr-k-g { background: #C0392B; }
+.tr-k-s, .tr-k-s2 { background: #1F6FB2; }
+.tr-k-ref { background: #8A96A0; }
+.tr-k-hi { background: #C79100; height: 10px !important; width: 10px !important; border-radius: 50% !important; }
+.tr-k-lo { background: #0E2A47; height: 10px !important; width: 10px !important; border-radius: 50% !important; }
+.tr-wrap { overflow-x: auto; margin: 10px 0 4px; }
+.tr-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tr-table th, .tr-table td { padding: 6px 5px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; white-space: nowrap; }
+.tr-table thead th { font-size: 12px; font-weight: 800; color: var(--rock); vertical-align: bottom; }
+.tr-table thead small { display: block; font-weight: 600; }
+.tr-table tbody th { text-align: left; font-weight: 800; }
+.tr-table small { font-size: 11px; color: var(--rock); }
+.tr-ok { background: #DDF1E3; }
+.tr-mid { background: #FFF2C2; }
+.tr-bad { background: #F7D4CF; }
+.tr-tides td { line-height: 1.5; }

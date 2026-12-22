@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '20';
-const APP_DATE = '21 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '21';
+const APP_DATE = '22 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -558,12 +558,13 @@ async function fetchMGForecast(lat, lon, date, s) {
  * MeteoGalicia más cercano al punto (15 puertos gallegos). Solo admite fechas
  * desde hoy (error 213 si se pide el día anterior) y tiene en cuenta solo el día.
  */
-async function fetchMGTides(lat, lon, date, s) {
+async function fetchMGTides(lat, lon, date, s, range = null) {
   const today = madridToday();
-  const start = addDays(date, -1) < today ? today : addDays(date, -1);
+  const from = range ? range.start : addDays(date, -1);
+  const start = from < today ? today : from;
   const url = `${s.base}/getTidesInfo?` + qs({
     coords: `${lon},${lat}`,                     // ¡MeteoSIX usa lon,lat!
-    startTime: `${start}T00:00:00`, endTime: `${addDays(date, 1)}T00:00:00`,
+    startTime: `${start}T00:00:00`, endTime: `${addDays(range ? range.end : date, 1)}T00:00:00`,
     lang: 'es', tz: CONFIG.tz, format: 'application/json', API_KEY: s.key,
   });
   const j = await mgFetch(url);
@@ -606,9 +607,9 @@ async function fetchMGTides(lat, lon, date, s) {
 }
 
 /** Respaldo de mareas: nivel del mar horario de Open-Meteo Marine en el puerto patrón */
-async function fetchOMTides(port, date, offsetMin = 0) {
+async function fetchOMTides(port, date, offsetMin = 0, range = null) {
   const end = addDays(date, 1) > addDays(madridToday(), CONFIG.maxDays) ? date : addDays(date, 1);
-  const r = (await fetchMarine([port], date, 'sea_level_height_msl', { start: addDays(date, -1), end }))[0];
+  const r = (await fetchMarine([port], date, 'sea_level_height_msl', range || { start: addDays(date, -1), end }))[0];
   const times = r?.hourly?.time || [], vals = r?.hourly?.sea_level_height_msl || [];
   const extremes = findExtremes(times.map(naiveMs), vals);
   if (!extremes.length) throw new Error('Sin datos de nivel del mar');
@@ -675,6 +676,46 @@ async function fetchTides(lat, lon, date, s, port) {
   return om;
 }
 
+/**
+ * Tendencias (pestaña «Tendencias»): de hoy a dentro de 7 días, en el punto elegido,
+ * sea cual sea el día consultado. Presión y viento (Open-Meteo), oleaje y mar de fondo
+ * (Open-Meteo Marine, misma celda que el resto) y mareas (MeteoGalicia si hay clave y
+ * da la semana completa; si no, Open-Meteo en el puerto patrón).
+ */
+async function fetchTrend(q, marineP, port, s) {
+  const start = madridToday();
+  let end = addDays(start, CONFIG.maxDays);
+  const fcP = fetchJSON(`${CONFIG.forecastURL}?` + qs({
+    latitude: q.lat, longitude: q.lon,
+    hourly: 'pressure_msl,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
+    wind_speed_unit: 'kmh', timezone: CONFIG.tz, start_date: start, end_date: end,
+  })).then((j) => j.hourly);
+  const cell = await marineP.then((m) => m.cell).catch(() => null) || { lat: q.lat, lon: q.lon };
+  const vars = 'wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction';
+  const mrP = fetchMarine([cell], start, vars, { start, end })
+    .catch(() => fetchMarine([cell], start, vars, { start, end: addDays(start, CONFIG.maxDays - 1) }))
+    .then((r) => r[0]?.hourly || null);
+  const tdP = (async () => {
+    let t = null;
+    if (s.key) {
+      try {
+        t = await fetchMGTides(q.lat, q.lon, start, s, { start, end });
+        if (t.extremes.length < 20) t = null;         // MeteoGalicia no dio la semana entera
+      } catch { t = null; }
+    }
+    if (!t) t = await fetchOMTides(port, start, s.tideOffsetMin, { start, end });
+    return addCoefficients(t, port.springRange);
+  })();
+  const [fc, mr, td] = await Promise.allSettled([fcP, mrP, tdP]);
+  if (fc.status === 'rejected' && mr.status === 'rejected' && td.status === 'rejected') throw fc.reason;
+  return {
+    start, end, fetchedAt: Date.now(),
+    forecast: fc.status === 'fulfilled' ? fc.value : null,
+    marine: mr.status === 'fulfilled' ? mr.value : null,
+    tides: td.status === 'fulfilled' ? td.value : null,
+  };
+}
+
 /** Descarga todo en paralelo. Solo la previsión general es imprescindible. */
 async function fetchAll(q) {
   const s = getSettings();
@@ -692,6 +733,9 @@ async function fetchAll(q) {
     .then((m) => fetchMarine([m.cell || { lat: q.lat, lon: q.lon }], q.date, 'wave_height', { start: addDays(q.date, -2), end: addDays(q.date, -1) }))
     .then((r) => r[0]?.hourly || null)
     .catch(() => null);
+
+  // Tendencias de los próximos 7 días (desde hoy, no desde el día elegido)
+  const trendP = fetchTrend(q, marineP, port, s).catch((e) => { console.warn('[Pesca Galicia] Tendencias:', e); return null; });
 
   const [fc, marine, mgFc, tides, pressure, isobars] = await Promise.allSettled([
     fetchForecast(q.lat, q.lon, q.date),
@@ -720,6 +764,7 @@ async function fetchAll(q) {
     forecast: fc.value,
     marine: marine.status === 'fulfilled' ? marine.value : null,
     prevWaves: await prevWavesP,
+    trend: await trendP,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
     tides: tides.status === 'fulfilled' ? (() => {
       const t = addCoefficients(tides.value, port.springRange);
@@ -886,13 +931,14 @@ function arrow(deg) {
 
 /* Pestañas del informe: cada una agrupa bloques del mismo tipo */
 const RES_TABS = [
-  { key: 'horas', name: 'Mejores horas' },
   { key: 'mapa', name: 'Mapa' },
-  { key: 'barometro', name: 'Barómetro' },
   { key: 'mar', name: 'Viento y mar' },
-  { key: 'especies', name: 'Especies' },
+  { key: 'barometro', name: 'Barómetro' },
   { key: 'mareas', name: 'Mareas y luna' },
   { key: 'batimetria', name: 'Batimetría' },
+  { key: 'horas', name: 'Mejores horas' },
+  { key: 'tendencias', name: 'Tendencias' },
+  { key: 'especies', name: 'Especies' },
 ];
 
 function renderResTabs() {
@@ -967,6 +1013,7 @@ function render(q, d, fromCache) {
     ['Mareas', 'mareas', () => blockC(q, d)],
     ['Luna y sol', 'mareas', () => blockD(q)],
     ['Batimetría', 'batimetria', () => blockBathy()],
+    ['Tendencias', 'tendencias', () => blockTrends(q, d)],
   ];
   body.innerHTML = RES_TABS.map((t) => `<div class="tab-panel" id="panel-${t.key}" role="tabpanel" aria-labelledby="tab-${t.key}" data-tab="${t.key}">
       ${blocks.filter((b) => b[1] === t.key).map(([name, , fn]) => safeBlock(name, fn)).join('')}
@@ -1558,6 +1605,237 @@ function swellChart(rows, r0, r1) {
     </svg>
     <figcaption><span><i class="k k-area"></i>Mar de fondo (m)</span><span><i class="k k-total"></i>Oleaje total</span><span><i class="k k-range"></i>Tu horario</span></figcaption>
   </figure>`;
+}
+
+/* ----- Pestaña «Tendencias»: los próximos 7 días, desde ahora ----- */
+const TR_DOW = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const trDay = (ms) => { const d = new Date(ms); return `${TR_DOW[d.getUTCDay()]} ${d.getUTCDate()}`; };
+const trDayHM = (ms) => `${trDay(ms)} a las ${naiveHM(ms)}`;
+
+/** Serie [[t, v]] de un bloque horario de Open-Meteo, recortada a [t0, t1] */
+function trSeries(h, key, t0, t1) {
+  if (!h?.time || !h[key]) return [];
+  return h.time.map((t, i) => [naiveMs(t), h[key][i]]).filter(([t, v]) => v != null && t >= t0 && t <= t1);
+}
+const trMax = (pts) => pts.reduce((a, b) => (b[1] > a[1] ? b : a), pts[0]);
+const trMin = (pts) => pts.reduce((a, b) => (b[1] < a[1] ? b : a), pts[0]);
+const trAt = (pts, t) => { let best = null; for (const p of pts) if (Math.abs(p[0] - t) <= H && (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t))) best = p; return best ? best[1] : null; };
+
+/**
+ * Gráfica de varios días (SVG).
+ * o = { t0, t1, now, lines:[{pts, cls, area}], lo, hi, zero, minSpan, dec, ref, arrows:[{t, deg}], dots:[{t, v, cls}], aria }
+ */
+function trendChart(o) {
+  const all = o.lines.flatMap((l) => l.pts.map((p) => p[1]));
+  if (all.length < 2) return '<p class="note">Sin datos para esta gráfica.</p>';
+  const W = 340, Hh = 150, padL = 36, padR = 6, padT = o.arrows ? 20 : 8, padB = 18;
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (o.minSpan && hi - lo < o.minSpan) { const m = (hi + lo) / 2; lo = m - o.minSpan / 2; hi = m + o.minSpan / 2; }
+  const span = hi - lo || 1;
+  hi += span * 0.08; lo = o.zero ? 0 : lo - span * 0.06;
+  const X = (t) => padL + ((t - o.t0) / (o.t1 - o.t0)) * (W - padL - padR);
+  const Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (Hh - padT - padB);
+  let grid = '';
+  for (let t = naiveMs(`${naiveYMD(o.t0)}T00:00`); t <= o.t1; t += 24 * H) {
+    if (t > o.t0) grid += `<line x1="${X(t).toFixed(1)}" x2="${X(t).toFixed(1)}" y1="${padT}" y2="${Hh - padB}" class="tr-day"/>`;
+    const a = Math.max(t, o.t0), b = Math.min(t + 24 * H, o.t1);
+    if (b - a >= 12 * H) grid += `<text x="${X((a + b) / 2).toFixed(1)}" y="${Hh - 5}" class="tr-tick" text-anchor="middle">${trDay(t)}</text>`;
+  }
+  const yt = [lo, (lo + hi) / 2, hi].map((v) => `<text x="${padL - 4}" y="${(Y(v) + 3).toFixed(1)}" class="tr-tick" text-anchor="end">${fmtNum(v, o.dec ?? 0)}</text>`).join('');
+  const path = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const lines = o.lines.filter((l) => l.pts.length > 1).map((l) => (l.area
+    ? `<path d="${path(l.pts)}L${X(l.pts[l.pts.length - 1][0]).toFixed(1)},${Y(lo).toFixed(1)}L${X(l.pts[0][0]).toFixed(1)},${Y(lo).toFixed(1)}Z" class="${l.cls}-area"/>`
+    : '') + `<path d="${path(l.pts)}" class="${l.cls}"/>`).join('');
+  const ref = o.ref != null && o.ref > lo && o.ref < hi ? `<line x1="${padL}" x2="${W - padR}" y1="${Y(o.ref).toFixed(1)}" y2="${Y(o.ref).toFixed(1)}" class="tr-ref"/>` : '';
+  const arrows = (o.arrows || []).filter((a) => a.deg != null && a.t >= o.t0 && a.t <= o.t1)
+    .map((a) => `<g transform="translate(${X(a.t).toFixed(1)},10) rotate(${Math.round(a.deg + 180)})"><path d="M0,-6 L4,5 L0,2.5 L-4,5Z" class="tr-arrow"/></g>`).join('');
+  const dots = (o.dots || []).map((d) => `<circle cx="${X(d.t).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="2.6" class="${d.cls}"/>`).join('');
+  const now = o.now != null ? `<line x1="${X(o.now).toFixed(1)}" x2="${X(o.now).toFixed(1)}" y1="${padT}" y2="${Hh - padB}" class="tr-now"/>` : '';
+  return `<svg class="tr-chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${esc(o.aria)}">${grid}${ref}${lines}${dots}${now}${arrows}${yt}</svg>`;
+}
+
+/** Curva de marea aproximada entre pleamares y bajamares (coseno), cada 20 min */
+function trTideCurve(ex, t0, t1) {
+  const pts = [];
+  for (let i = 0; i < ex.length - 1; i++) {
+    const a = ex[i], b = ex[i + 1];
+    for (let t = a.t; t < b.t; t += 20 * 60000) {
+      if (t < t0 || t > t1) continue;
+      const f = (1 - Math.cos(Math.PI * (t - a.t) / (b.t - a.t))) / 2;
+      pts.push([t, a.h + (b.h - a.h) * f]);
+    }
+  }
+  return pts;
+}
+
+/** Datos de la semana ya preparados para gráficas y resúmenes */
+function trendData(d) {
+  const T = d.trend;
+  if (!T) return null;
+  const now = Math.floor(toNaive(new Date()) / H) * H;
+  const t0 = Math.max(now, naiveMs(`${T.start}T00:00`));
+  const t1 = Math.min(t0 + 7 * 24 * H, naiveMs(`${T.end}T23:00`));
+  const f = T.forecast, m = T.marine;
+  const ex = (T.tides?.extremes || []).filter((e) => e.t >= t0 - 12 * H && e.t <= t1 + 12 * H);
+  return {
+    t0, t1, now, tides: T.tides,
+    p: trSeries(f, 'pressure_msl', t0, t1),
+    w: trSeries(f, 'wind_speed_10m', t0, t1), g: trSeries(f, 'wind_gusts_10m', t0, t1), wd: trSeries(f, 'wind_direction_10m', t0, t1),
+    h: trSeries(m, 'wave_height', t0, t1), hp: trSeries(m, 'wave_period', t0, t1), hd: trSeries(m, 'wave_direction', t0, t1),
+    s: trSeries(m, 'swell_wave_height', t0, t1), sp: trSeries(m, 'swell_wave_period', t0, t1), sd: trSeries(m, 'swell_wave_direction', t0, t1),
+    ex, exIn: ex.filter((e) => e.t >= t0 && e.t <= t1),
+  };
+}
+
+/** Días (YYYY-MM-DD) que cubre la semana */
+function trDays(D) {
+  const out = [];
+  for (let t = naiveMs(`${naiveYMD(D.t0)}T00:00`); t <= D.t1; t += 24 * H) out.push(naiveYMD(t));
+  return out;
+}
+const trOfDay = (pts, ymd) => pts.filter((p) => naiveYMD(p[0]) === ymd);
+const trLevel = (v, a, b) => (v == null ? '' : v < a ? 'tr-ok' : v < b ? 'tr-mid' : 'tr-bad');
+
+function blockTrends(q, d) {
+  const D = trendData(d);
+  if (!D || (!D.p.length && !D.h.length && !D.ex.length)) {
+    return `<section class="block"><h2>Tendencias</h2><div class="block-inner"><p class="note warn">${d.trend ? 'No se pudieron descargar las tendencias de la semana.' : 'Esta consulta no tiene tendencias: son de las consultas hechas desde la versión 21 y con conexión.'}</p></div></section>`;
+  }
+  const days = trDays(D);
+  const cap = (t) => t.replace(/^./, (x) => x.toUpperCase());
+  const range = `${trDay(D.t0)}, ${naiveHM(D.t0)} → ${trDay(D.t1)}, ${naiveHM(D.t1)}`;
+  const every = (pts, hours) => pts.filter((p) => new Date(p[0]).getUTCHours() % hours === 0);
+  const blocks = [];
+
+  /* --- Resumen de la semana: tabla por días --- */
+  const rows = days.map((ymd) => {
+    const p = trOfDay(D.p, ymd), w = trOfDay(D.w, ymd), g = trOfDay(D.g, ymd), wd = trOfDay(D.wd, ymd);
+    const h = trOfDay(D.h, ymd), sw = trOfDay(D.s, ymd), sp = trOfDay(D.sp, ymd);
+    const coefs = D.exIn.filter((e) => naiveYMD(e.t) === ymd && e.coef != null).map((e) => e.coef);
+    const dp = p.length > 1 ? p[p.length - 1][1] - p[0][1] : null;
+    const arrow = dp == null ? '' : dp >= 3 ? '↑' : dp <= -3 ? '↓' : '→';
+    const pm = p.length ? p.reduce((a, b) => a + b[1], 0) / p.length : null;
+    const wmax = w.length ? trMax(w)[1] : null, gmax = g.length ? trMax(g)[1] : null;
+    const hmax = h.length ? trMax(h)[1] : null;
+    const sMax = sw.length ? trMax(sw) : null, sPer = sMax ? trAt(sp, sMax[0]) : null;
+    return { ymd, n: Math.max(p.length, w.length, h.length), pm, dp, arrow, wmax, gmax, wdir: wd.length ? compass(circMean(wd.map((x) => x[1]))) : '–', hmax, sMax: sMax?.[1] ?? null, sPer, coef: coefs.length ? Math.max(...coefs) : null };
+  }).filter((r) => r.n >= 3);
+  const calm = rows.filter((r) => r.hmax != null && r.wmax != null).sort((a, b) => (a.hmax / 1.5 + a.wmax / 25) - (b.hmax / 1.5 + b.wmax / 25));
+  const best = calm[0], worst = calm[calm.length - 1];
+  const dayName = (ymd) => trDay(naiveMs(`${ymd}T12:00`));
+  const table = `<div class="tr-wrap"><table class="tr-table">
+    <thead><tr><th>Día</th><th>Presión</th><th>Viento<small>máx · racha</small></th><th>Ola máx.</th><th>Mar de fondo</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <th>${dayName(r.ymd)}</th>
+      <td class="${r.pm == null ? '' : r.pm < 1005 ? 'tr-bad' : r.pm < 1013 ? 'tr-mid' : 'tr-ok'}">${r.pm == null ? '–' : `${fmtNum(r.pm, 0)} <b>${r.arrow}</b>`}</td>
+      <td class="${trLevel(r.wmax, 20, 35)}">${r.wmax == null ? '–' : `${fmtNum(r.wmax, 0)} · ${fmtNum(r.gmax, 0)} <small>${r.wdir}</small>`}</td>
+      <td class="${trLevel(r.hmax, 1.5, 2.5)}">${r.hmax == null ? '–' : `${fmtNum(r.hmax, 1)} m`}</td>
+      <td class="${trLevel(r.sMax == null ? null : r.sMax + ((r.sPer ?? 0) >= 14 ? 0.8 : 0), 1.5, 2.5)}">${r.sMax == null ? '–' : `${fmtNum(r.sMax, 1)} m <small>${r.sPer == null ? '' : `${fmtNum(r.sPer, 0)} s`}</small>`}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  const hl = [];
+  if (best && worst && best !== worst) {
+    hl.push(`<b>Día más tranquilo:</b> ${cap(dayName(best.ymd))} (ola máx. ${fmtNum(best.hmax, 1)} m, viento máx. ${fmtNum(best.wmax, 0)} km/h).`);
+    hl.push(`<b>Día más duro:</b> ${cap(dayName(worst.ymd))} (ola máx. ${fmtNum(worst.hmax, 1)} m, viento máx. ${fmtNum(worst.wmax, 0)} km/h, rachas de ${fmtNum(worst.gmax, 0)}).`);
+  }
+  if (D.p.length > 24) {
+    const p0 = D.p[0][1], pl = D.p[D.p.length - 1][1], dd = pl - p0;
+    hl.push(`<b>Presión:</b> ${fmtNum(p0, 0)} hPa ahora y ${fmtNum(pl, 0)} hPa al final de la semana (${dd >= 3 ? 'sube' : dd <= -3 ? 'baja' : 'estable'}${Math.abs(dd) >= 3 ? ` ${fmtNum(Math.abs(dd), 0)} hPa` : ''}).`);
+  }
+  blocks.push(`<section class="block"><h2>Resumen de la semana <span class="src">Open-Meteo</span></h2><div class="block-inner">
+    <p class="adv-intro">Desde ahora hasta dentro de 7 días (${range}), en tu punto. No depende del día que hayas consultado.</p>
+    ${hl.length ? `<ul class="adv-list">${hl.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
+    ${table}
+    <p class="note">Colores: verde tranquilo, amarillo moderado, rojo fuerte. Viento: menos de 20 / 35 km/h. Ola y mar de fondo: menos de 1,5 / 2,5 m (el mar de fondo de 14 s o más cuenta como más fuerte). Presión: media del día y ↑ ↓ si cambia 3 hPa o más.</p>
+  </div></section>`);
+
+  /* --- Barómetro --- */
+  if (D.p.length > 1) {
+    const mx = trMax(D.p), mn = trMin(D.p), p0 = D.p[0][1];
+    const p24 = trAt(D.p, D.p[0][0] + 24 * H);
+    let fall = null, rise = null;
+    D.p.forEach(([t, v]) => { const v2 = trAt(D.p, t + 24 * H); if (v2 == null) return; const dv = v2 - v;
+      if (!fall || dv < fall.dv) fall = { t, dv }; if (!rise || dv > rise.dv) rise = { t, dv }; });
+    const tx = [`Ahora: <b>${fmtNum(p0, 0)} hPa</b>${p24 != null ? `; en 24 h, ${fmtNum(p24, 0)} hPa (${p24 - p0 >= 1 ? 'sube' : p24 - p0 <= -1 ? 'baja' : 'estable'})` : ''}.`,
+      `Mínimo de la semana: <b>${fmtNum(mn[1], 0)} hPa</b> el ${trDayHM(mn[0])}. Máximo: <b>${fmtNum(mx[1], 0)} hPa</b> el ${trDayHM(mx[0])}.`];
+    if (fall && fall.dv <= -6) tx.push(`<b>Bajada rápida</b> de ${fmtNum(-fall.dv, 0)} hPa en 24 h desde el ${trDayHM(fall.t)}: suele anunciar un frente o un temporal.`);
+    if (rise && rise.dv >= 6) tx.push(`<b>Subida rápida</b> de ${fmtNum(rise.dv, 0)} hPa en 24 h desde el ${trDayHM(rise.t)}: entra tiempo más estable, a menudo con viento al principio.`);
+    blocks.push(`<section class="block"><h2>Barómetro <span class="src">Open-Meteo</span></h2><div class="block-inner">
+      <ul class="adv-list">${tx.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <figure class="tr-fig">${trendChart({ t0: D.t0, t1: D.t1, now: D.now, lines: [{ pts: D.p, cls: 'tr-p' }], minSpan: 10, ref: 1013, aria: 'Presión de los próximos 7 días' })}
+        <figcaption><span><i class="k tr-k-p"></i>Presión (hPa)</span><span><i class="k tr-k-ref"></i>1013 hPa</span></figcaption></figure>
+    </div></section>`);
+  }
+
+  /* --- Mar de fondo --- */
+  if (D.s.length > 1) {
+    const mx = trMax(D.s), per = trAt(D.sp, mx[0]), dir = trAt(D.sd, mx[0]);
+    const big = [...new Set(D.s.filter((x) => x[1] >= 2.5).map((x) => dayName(naiveYMD(x[0]))))];
+    const longP = D.s.filter(([t, v]) => v >= 1.5 && (trAt(D.sp, t) ?? 0) >= 14);
+    const tx = [`Máximo: <b>${fmtNum(mx[1], 1)} m</b>${per != null ? ` con ${fmtNum(per, 0)} s` : ''}${dir != null ? ` del ${compass(dir)}` : ''}, el ${trDayHM(mx[0])}.`,
+      `Ahora: ${fmtNum(D.s[0][1], 1)} m${trAt(D.sp, D.s[0][0]) != null ? ` y ${fmtNum(trAt(D.sp, D.s[0][0]), 0)} s` : ''}.`];
+    if (big.length) tx.push(`Mar de fondo fuerte (2,5 m o más): <b>${big.join(', ')}</b>.`);
+    if (longP.length) tx.push(`<b>Periodo largo</b> (14 s o más con 1,5 m o más) desde el ${trDayHM(longP[0][0])}: series de olas más potentes de lo que parece; cuidado en pedreros y plataformas bajas.`);
+    blocks.push(`<section class="block"><h2>Mar de fondo <span class="src">Open-Meteo Marine</span></h2><div class="block-inner">
+      <ul class="adv-list">${tx.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <figure class="tr-fig">${trendChart({ t0: D.t0, t1: D.t1, now: D.now, zero: true, dec: 1, lines: [{ pts: D.s, cls: 'tr-s', area: true }], arrows: every(D.sd, 12).map(([t, v]) => ({ t, deg: v })), aria: 'Mar de fondo de los próximos 7 días' })}
+        <figcaption><span><i class="k tr-k-s"></i>Altura del mar de fondo (m)</span><span>▲ hacia dónde va, cada 12 h</span></figcaption></figure>
+    </div></section>`);
+  }
+
+  /* --- Viento --- */
+  if (D.w.length > 1) {
+    const mx = trMax(D.w), gx = D.g.length ? trMax(D.g) : null;
+    const calmD = rows.filter((r) => r.wmax != null).sort((a, b) => a.wmax - b.wmax)[0];
+    const tx = [`Ahora: <b>${fmtNum(D.w[0][1], 0)} km/h</b> del ${compass(D.wd[0]?.[1])}.`,
+      `Más fuerte: <b>${fmtNum(mx[1], 0)} km/h</b> del ${compass(trAt(D.wd, mx[0]))} el ${trDayHM(mx[0])}${gx ? `; rachas de hasta <b>${fmtNum(gx[1], 0)} km/h</b> el ${trDayHM(gx[0])}` : ''}.`];
+    if (calmD) tx.push(`Día con menos viento: <b>${cap(dayName(calmD.ymd))}</b> (máx. ${fmtNum(calmD.wmax, 0)} km/h).`);
+    blocks.push(`<section class="block"><h2>Viento <span class="src">Open-Meteo</span></h2><div class="block-inner">
+      <ul class="adv-list">${tx.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <figure class="tr-fig">${trendChart({ t0: D.t0, t1: D.t1, now: D.now, zero: true, lines: [{ pts: D.g, cls: 'tr-g' }, { pts: D.w, cls: 'tr-w' }], arrows: every(D.wd, 12).map(([t, v]) => ({ t, deg: v })), aria: 'Viento y rachas de los próximos 7 días' })}
+        <figcaption><span><i class="k tr-k-w"></i>Viento medio (km/h)</span><span><i class="k tr-k-g"></i>Rachas</span><span>▲ hacia dónde sopla, cada 12 h</span></figcaption></figure>
+    </div></section>`);
+  }
+
+  /* --- Oleaje --- */
+  if (D.h.length > 1) {
+    const mx = trMax(D.h), mn = trMin(D.h);
+    const quiet = rows.filter((r) => r.hmax != null && r.hmax < 1).map((r) => dayName(r.ymd));
+    const tx = [`Ahora: <b>${fmtNum(D.h[0][1], 1)} m</b>${trAt(D.hp, D.h[0][0]) != null ? ` con ${fmtNum(trAt(D.hp, D.h[0][0]), 0)} s` : ''}.`,
+      `Máximo: <b>${fmtNum(mx[1], 1)} m</b> el ${trDayHM(mx[0])}. Mínimo: ${fmtNum(mn[1], 1)} m el ${trDayHM(mn[0])}.`,
+      quiet.length ? `Días con mar tranquila (ola máx. menos de 1 m): <b>${quiet.join(', ')}</b>.` : 'Ningún día baja de 1 m de ola máxima.'];
+    blocks.push(`<section class="block"><h2>Oleaje <span class="src">Open-Meteo Marine</span></h2><div class="block-inner">
+      <ul class="adv-list">${tx.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <figure class="tr-fig">${trendChart({ t0: D.t0, t1: D.t1, now: D.now, zero: true, dec: 1, lines: [{ pts: D.h, cls: 'tr-h' }, { pts: D.s, cls: 'tr-s2' }], arrows: every(D.hd, 12).map(([t, v]) => ({ t, deg: v })), aria: 'Oleaje de los próximos 7 días' })}
+        <figcaption><span><i class="k tr-k-h"></i>Ola total (m)</span><span><i class="k tr-k-s2"></i>Mar de fondo</span><span>▲ hacia dónde va, cada 12 h</span></figcaption></figure>
+    </div></section>`);
+  }
+
+  /* --- Mareas --- */
+  if (D.exIn.length) {
+    const src = D.tides?.source || '';
+    const curve = trTideCurve(D.ex, D.t0, D.t1);
+    const byDay = days.map((ymd) => ({ ymd, e: D.exIn.filter((e) => naiveYMD(e.t) === ymd) })).filter((x) => x.e.length);
+    const cell = (arr) => arr.map((e) => `<b>${naiveHM(e.t)}</b> <small>${fmtNum(e.h, 1)} m</small>`).join('<br>') || '–';
+    const tbl = `<div class="tr-wrap"><table class="tr-table tr-tides">
+      <thead><tr><th>Día</th><th>Pleamares</th><th>Bajamares</th><th>Coef.</th></tr></thead>
+      <tbody>${byDay.map((x) => { const cs = x.e.filter((e) => e.coef != null).map((e) => e.coef); return `<tr><th>${dayName(x.ymd)}</th>
+        <td>${cell(x.e.filter((e) => e.type === 'high'))}</td><td>${cell(x.e.filter((e) => e.type === 'low'))}</td>
+        <td>${cs.length ? Math.max(...cs) : '–'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    const coefs = D.exIn.filter((e) => e.coef != null);
+    const cMax = coefs.length ? coefs.reduce((a, b) => (b.coef > a.coef ? b : a)) : null;
+    const cMin = coefs.length ? coefs.reduce((a, b) => (b.coef < a.coef ? b : a)) : null;
+    const next = D.exIn[0];
+    const tx = [`Próxima: <b>${next.type === 'high' ? 'pleamar' : 'bajamar'}</b> el ${trDayHM(next.t)} (${fmtNum(next.h, 1)} m).`];
+    if (cMax && cMin) tx.push(`Coeficientes de ${cMin.coef} (${trDay(cMin.t)}) a ${cMax.coef} (${trDay(cMax.t)}): ${cMax.coef >= 90 ? 'mareas vivas, mucho movimiento de agua' : cMax.coef >= 70 ? 'mareas medias' : 'mareas muertas, poco movimiento de agua'} en los días más fuertes.`);
+    blocks.push(`<section class="block"><h2>Pleamares y bajamares <span class="src">${esc(src)}</span></h2><div class="block-inner">
+      <ul class="adv-list">${tx.map((x) => `<li>${x}</li>`).join('')}</ul>
+      <figure class="tr-fig">${trendChart({ t0: D.t0, t1: D.t1, now: D.now, dec: 1, lines: [{ pts: curve, cls: 'tr-t', area: true }], dots: D.exIn.map((e) => ({ t: e.t, v: e.h, cls: e.type === 'high' ? 'tr-hi' : 'tr-lo' })), aria: 'Mareas de los próximos 7 días' })}
+        <figcaption><span><i class="k tr-k-hi"></i>Pleamar</span><span><i class="k tr-k-lo"></i>Bajamar</span><span>Altura en m (${esc(D.tides?.datum || '')})</span></figcaption></figure>
+      ${tbl}
+      <p class="note">${src.startsWith('Open-Meteo') ? `Horas calculadas con el modelo de Open-Meteo en el puerto de ${esc(d.port?.name || 'referencia')}, corregidas ${D.tides.offsetMin >= 0 ? '+' : ''}${D.tides.offsetMin} min; pueden desviarse unos minutos de la tabla oficial.` : 'Horas de MeteoGalicia.'} Coeficientes ${coefs.some((e) => e.coefEstimated) ? 'estimados por la carrera de marea' : 'de la fuente'}.</p>
+    </div></section>`);
+  }
+  return blocks.join('');
 }
 
 /* ----- Bloque Batimetría (EMODnet, gratuito y sin clave) ----- */
