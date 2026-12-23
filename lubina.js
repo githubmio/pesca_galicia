@@ -6,7 +6,7 @@
 'use strict';
 
 const LUBINA = {
-  version: '23',
+  version: '25',
 
   /* ------------------------------------------------------
      CAMBIO 2 · Temperatura del agua

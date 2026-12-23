@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '23',
+  version: '25',
   entornos: ['Mar', 'Puerto', 'Embarcación'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
@@ -52,6 +52,28 @@ function saveImport(data, source) {
   const mar = data.jornadas.filter((j) => CAPTURAS.entornos.includes(j.entorno)).length;
   toast(`Importadas ${data.jornadas.length} jornadas (${mar} de mar, puerto o embarcación) y ${data.capturas.length} capturas`);
   renderConcl();
+}
+
+/**
+ * Las dos apps están en la misma dirección web y comparten lo guardado en el móvil:
+ * si «Lo que hemos pescado» tiene datos aquí (los tuyos o los compartidos por el dueño),
+ * Conclusiones los usa solos, sin importar ningún fichero. Se actualiza al abrir la pantalla.
+ */
+const LQ_LOCAL = 'lqhp.v1';
+const LQ_SRC = '«Lo que hemos pescado» de este móvil';
+function syncFromLq() {
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(LQ_LOCAL)); } catch { return false; }
+  if (!raw?.jornadas?.length) return false;
+  let data;
+  try { data = parseCapturas(raw); } catch { return false; }
+  if (!data.jornadas.length) return false;
+  const sig = `${data.jornadas.length}:${data.capturas.length}:${Math.max(0, ...raw.jornadas.map((x) => x.updatedAt || 0), ...raw.capturas.map((x) => x.updatedAt || 0))}`;
+  const cur = capGet(LS_CAP.data, null);
+  if (cur?.source === LQ_SRC && cur.sig === sig) return false;
+  if (cur && cur.source !== LQ_SRC && cur.importedAt > Date.now() - 60000) return false;   // acaba de importar un fichero a mano
+  capSet(LS_CAP.data, { importedAt: Date.now(), source: LQ_SRC, sig, ...data });
+  return true;
 }
 
 function importFromFile(file) {
@@ -426,6 +448,7 @@ function showConcl() {
   $('#results').hidden = true;
   $('#analysis').hidden = true;
   $('#concl').hidden = false;
+  syncFromLq();
   renderConcl();
   $('#btnCcClose')?.focus();
 }
@@ -437,6 +460,7 @@ function hideConcl() {
 function paintConclStatus() {
   const el = $('#ccStatus');
   if (!el) return;
+  if (!cc.progress) syncFromLq();
   const data = capGet(LS_CAP.data, null);
   if (cc.progress) { el.textContent = cc.progress; return; }
   if (!data) { el.textContent = 'Sin capturas importadas'; return; }
@@ -582,8 +606,10 @@ function ccJornadasHtml(rows) {
 
 function ccDatosHtml(data) {
   const imp = data
-    ? `<p>Importadas ${data.jornadas.length} jornadas y ${data.capturas.length} capturas desde ${esc(data.source)}, el ${new Date(data.importedAt).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' })}. Vuelve a importar cuando apuntéis salidas nuevas.</p>`
-    : '<p><b>Primero importa vuestras capturas.</b> En «Lo que hemos pescado» → Datos, descarga la copia en JSON y cárgala aquí; o léela de Google Drive si las dos apps usan el mismo ID de cliente de Google.</p>';
+    ? data.source === LQ_SRC
+      ? `<p>${data.jornadas.length} jornadas y ${data.capturas.length} capturas leídas solas de ${esc(data.source)} (incluye lo que comparte contigo el dueño, si tu invitación lo permite). Se actualizan cada vez que abres Conclusiones.</p>`
+      : `<p>Importadas ${data.jornadas.length} jornadas y ${data.capturas.length} capturas desde ${esc(data.source)}, el ${new Date(data.importedAt).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' })}. Vuelve a importar cuando apuntéis salidas nuevas.</p>`
+    : '<p><b>No hay capturas en este móvil.</b> Si usas «Lo que hemos pescado» en este mismo móvil, ábrela una vez (Ajustes › «Abrir «Lo que hemos pescado»») y vuelve aquí: sus datos se leen solos. Si no, en «Lo que hemos pescado» → Datos descarga la copia en JSON y cárgala aquí, o léela de Google Drive si las dos apps usan el mismo ID de cliente de Google.</p>';
   let lugaresHtml = '', calcHtml = '';
   if (data) {
     const mar = data.jornadas.filter((j) => CAPTURAS.entornos.includes(j.entorno) && j.lugar);

@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '23',
+  version: '25',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil
@@ -41,7 +41,10 @@ const INV = {
 
 /* ---------- utilidades ---------- */
 const invGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const invSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+const invSet = (k, v) => {
+  try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ }
+  if (k === INV.ls.admin || k === INV.ls.list || k === INV.ls.purged || k === INV.ls.lqUrl) keysChanged();   // la copia de las llaves cambia
+};
 const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -101,7 +104,7 @@ async function checkAccess(pasted = null) {
   const cfg = await loadInviteConfig();
   const admin = invGet(INV.ls.admin);
   if (!cfg.pub) { inv.state = 'open'; return hideGate(); }                       // sin configurar: abierta
-  if (admin && JSON.stringify(admin.pub) === JSON.stringify(cfg.pub)) { inv.state = 'owner'; return hideGate(); }
+  if (admin && JSON.stringify(admin.pub) === JSON.stringify(cfg.pub)) { inv.state = 'owner'; keysChanged(); return hideGate(); }
   const stored = invGet(INV.ls.token);
   // Invitación nueva (enlace, QR o pegada): se comprueba también el plazo para activarla
   const cand = pasted || fromUrl;
@@ -195,6 +198,81 @@ function welcome(data, token) {
     document.body.appendChild(el);
   }
 }
+
+/* ---------- copia de las llaves en Google Drive ----------
+   Cada vez que cambia lo que lleva la copia (llaves, llave de datos, lista de
+   invitaciones, dirección de la app de capturas), se sube sola a Drive:
+   «Datos app pesca en Galicia/llaves pesca en Galicia dd-mm-aaaa hh:mm:ss.json»,
+   y se comprueba volviéndola a leer. Si Drive pide iniciar sesión, sale un aviso
+   con un botón (la ventana de Google solo se abre con un toque). */
+const KEYS_DRIVE = 'pg.invDriveBackup';   // { sig, at, name } de la última copia comprobada
+function backupText() {
+  const a = invGet(INV.ls.admin);
+  return JSON.stringify({ ...a, lista: invGet(INV.ls.list) || [], eliminadas: invGet(INV.ls.purged) || [], lqUrl: invGet(INV.ls.lqUrl) }, null, 2);
+}
+async function backupSig() {
+  const a = invGet(INV.ls.admin);
+  const core = JSON.stringify({ a, l: invGet(INV.ls.list) || [], e: invGet(INV.ls.purged) || [], u: invGet(INV.ls.lqUrl) });
+  return b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(core)))).slice(0, 24);
+}
+var kbTimer = null, kbBusy = false;   // var: invSet puede llamar a keysChanged antes de llegar aquí
+function keysChanged() { clearTimeout(kbTimer); kbTimer = setTimeout(() => keysToDrive(), 1500); }
+const fmtWhenS = (ms) => new Date(ms).toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'medium' });
+/** ¿Hace falta una copia nueva en Drive? */
+async function keysPending() {
+  if (!invGet(INV.ls.admin)) return false;
+  return invGet(KEYS_DRIVE)?.sig !== await backupSig();
+}
+/**
+ * Sube la copia a Drive si hace falta (o siempre, si force).
+ * tokenP: token pedido dentro de un toque; sin él solo funciona con la sesión de Drive abierta.
+ */
+async function keysToDrive({ force = false, tokenP = null } = {}) {
+  if (kbBusy || !invGet(INV.ls.admin)) return;
+  if (typeof PG_SYNC === 'undefined' || !PG_SYNC.saveKeysToDrive) return;
+  if (!force && !await keysPending()) { keysBanner(null); return; }
+  if (!PG_SYNC.driveConfigured()) { keysBanner('noconfig'); return; }
+  kbBusy = true;
+  keysBanner('busy');
+  try {
+    const sig = await backupSig();
+    const r = await PG_SYNC.saveKeysToDrive(backupText(), { tokenP });
+    invSet(KEYS_DRIVE, { sig, at: Date.now(), name: r.name, size: r.size });
+    keysBanner(null);
+    toast(`✓ Copia de las llaves guardada y comprobada en tu Drive: «${r.folder}/${r.name}»`, 9000);
+  } catch (e) {
+    keysBanner(e.kind === 'login' || e.kind === 'offline' || e.kind === 'noconfig' ? e.kind : 'error', e.message);
+    if (tokenP) toast(e.kind === 'offline' ? 'Sin conexión: la copia se guardará en Drive cuando vuelvas a tener internet.' : `No se pudo guardar la copia en Drive: ${e.message}`, 8000);
+  } finally {
+    kbBusy = false;
+    if (document.querySelector('#invBody #invDriveSt')) renderInvites();
+  }
+}
+/** Aviso fijo abajo cuando la copia está pendiente; kind null lo quita */
+function keysBanner(kind, msg = '') {
+  let el = document.getElementById('invKeysBar');
+  if (!kind || kind === 'busy') { if (el && !kind) el.remove(); if (el && kind) el.querySelector('span').textContent = 'Guardando la copia de las llaves en Drive…'; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'invKeysBar'; el.className = 'inv-also inv-keys';
+    document.body.appendChild(el);
+  }
+  const txt = {
+    login: 'Han cambiado tus llaves o invitaciones: falta guardar la copia en tu Drive.',
+    offline: 'Sin conexión: la copia de las llaves se guardará en Drive cuando vuelvas a tener internet.',
+    noconfig: 'Para guardar la copia de las llaves en Drive hace falta conectar Google Drive (Ajustes). Mientras, descárgala en Invitaciones.',
+    error: `No se pudo guardar la copia de las llaves en Drive${msg ? `: ${msg.replace(/\.$/, '')}` : ''}.`,
+  }[kind] || '';
+  el.innerHTML = `<span>${esc(txt)}</span>
+    ${kind === 'noconfig' ? '' : '<button class="btn primary sm" type="button" data-kb="go">Guardar en Drive</button>'}
+    <button class="btn secondary sm" type="button" data-kb="x" aria-label="Cerrar">✕</button>`;
+  el.querySelector('[data-kb="x"]').onclick = () => el.remove();
+  el.querySelector('[data-kb="go"]')?.addEventListener('click', () => {
+    const tokenP = PG_SYNC.getToken(true); tokenP.catch(() => {});   // la ventana de Google, dentro del toque
+    keysToDrive({ force: true, tokenP });
+  });
+}
+window.addEventListener('online', () => { if (inv.state === 'owner') keysChanged(); });
 
 /**
  * Restaura la copia de las llaves desde la pantalla de entrada.
@@ -373,6 +451,10 @@ async function renderInvites() {
     && !(published && cfg.online && [...cfg.revoked].sort().join(',') === localRev));
   const lastHM = last ? new Date(last.at).toLocaleTimeString('es-ES', { timeZone: CONFIG.tz, hour: '2-digit', minute: '2-digit' }) : '';
   const slow = deploying && Date.now() - last.at > 15 * 60 * 1000;
+  const kd = invGet(KEYS_DRIVE), kPend = admin ? await keysPending() : false;
+  const keysStatusHtml = !kd
+    ? '<p class="warn-text">Todavía no hay copia de las llaves en tu Drive.</p>'
+    : `<p class="${kPend ? 'warn-text' : 'ok-text'}">${kPend ? 'Ha cambiado algo desde la última copia en Drive' : '✓ Copia de las llaves al día en tu Drive'}: «Datos app pesca en Galicia/${esc(kd.name)}», comprobada el ${fmtWhenS(kd.at)}.</p>`;
   const gh = invGet(INV.ls.gh);
   const list = invGet(INV.ls.list) || [];
   const lqUrl = invGet(INV.ls.lqUrl) || '';
@@ -412,8 +494,10 @@ async function renderInvites() {
         ? `<button id="invPublish" class="btn ${published && !unpublished.length && !deploying ? 'secondary' : 'primary'}" type="button">Publicar ahora</button>`
         : `<button id="invJson" class="btn ${published && !unpublished.length ? 'secondary' : 'primary'}" type="button">Descargar invitaciones.json</button>`}
         <button id="invBackup" class="btn secondary" type="button">Copia de las llaves</button></div>
+      <div id="invDriveSt" class="inv-drive">${keysStatusHtml}
+        <button id="invBackupDrive" class="btn secondary" type="button">Guardar copia en Drive ahora</button></div>
       <p class="note">Tú entras siempre en las dos apps desde este móvil. En otro móvil tuyo, usa «Restaurar copia de las llaves» o créate una invitación.</p>
-      <p class="note">Guarda la copia de las llaves fuera del móvil (por ejemplo, en tu Drive). Si la pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se la envíes a nadie: con ella se pueden crear invitaciones.</p>
+      <p class="note">La copia de las llaves se guarda sola en tu Drive (carpeta «Datos app pesca en Galicia») cada vez que cambia algo, y se comprueba. Si la pierdes, tendrás que crear llaves nuevas y volver a invitar a todos. No se la envíes a nadie: con ella se pueden crear invitaciones y leer lo pescado.</p>
       <label class="field"><span>Dirección de «Lo que hemos pescado» (para las invitaciones de las dos apps)</span>
         <input id="invLqUrl" type="url" value="${esc(lqUrl)}" placeholder="https://githubmio.github.io/…/"></label>
     </div></section>
@@ -541,6 +625,11 @@ function bindInvites() {
       await renderInvites();
       $('#invGhRepo').value = repo; $('#invGhToken').value = token;   // para corregir sin volver a escribirlo
     }
+  });
+  body.querySelector('#invBackupDrive')?.addEventListener('click', () => {
+    if (!PG_SYNC.driveConfigured()) { toast('Primero conecta Google Drive en Ajustes (hace falta el ID de cliente de Google).', 7000); return; }
+    const tokenP = PG_SYNC.getToken(true); tokenP.catch(() => {});   // la ventana de Google, dentro del toque
+    keysToDrive({ force: true, tokenP });
   });
   body.querySelector('#invBackup')?.addEventListener('click', () => {
     const a = invGet(INV.ls.admin);

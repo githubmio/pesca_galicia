@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 23)
+# Pesca Galicia — PWA (versión 25)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -88,6 +88,15 @@ La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fu
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
 
+## 2h. Copia de las llaves en Google Drive (versión 25)
+
+Cada vez que cambia lo que lleva la copia de las llaves (llaves, llave de datos, lista de invitaciones o dirección de la app de capturas), el móvil del dueño la sube sola a su Drive: carpeta **«Datos app pesca en Galicia»** (la misma de las previsiones exportadas), fichero **«llaves pesca en Galicia dd-mm-aaaa hh:mm:ss.json»**. Después la **comprueba**: la vuelve a leer de Drive y la compara con lo enviado, y mira que esté en la carpeta y no en la papelera. Si no coincide, la manda a la papelera y avisa.
+
+- Si no hay sesión de Drive abierta, sale abajo un aviso con el botón «Guardar en Drive» (la ventana de Google solo puede abrirse con un toque). Al abrir la app como dueño también se mira si falta copia; por ejemplo, cuando la llave de datos se creó en la app de capturas.
+- En Invitaciones › Estado se ve la última copia comprobada y el botón «Guardar copia en Drive ahora». «Copia de las llaves» sigue descargando el fichero al móvil.
+- Hace falta el ID de cliente de Google en `config.js` (el mismo de «Exportar previsiones»). La sincronización de previsiones no toca estos ficheros.
+- Código: `saveKeysToDrive` en `sync.js`; `keysToDrive`, `keysBanner` y `backupSig` en `invitaciones.js`. La firma de la última copia se guarda en `pg.invDriveBackup`.
+
 ## 2f. Invitaciones que ven lo pescado (versión 22)
 
 Al crear una invitación para «Lo que hemos pescado» (o las dos apps) hay una casilla **«Puede ver lo pescado»**. Si se marca, la invitación lleva la **llave de datos** del dueño (`admin.dataKey`, AES-256, se crea la primera vez) y esa persona puede leer el `datos.json` cifrado que publica la app de capturas. Sin marcar, ve la app vacía. La lista muestra «ve lo pescado» o «app vacía». Desde la versión 23, Ajustes tiene el botón **«Abrir «Lo que hemos pescado»»** para los invitados de las dos apps y para el dueño: como las dos apps están en la misma dirección web, la app de capturas usa la invitación guardada en Pesca Galicia. La llave de datos va en la copia de las llaves y se conserva al restaurarla. Para que la app de capturas publique sola, la llave de GitHub necesita acceso también a su repositorio.
@@ -116,6 +125,8 @@ La pestaña **Especies** (antes «Lubina») se basa en la guía «Pesca en el ma
 - **Temporal previo**: la app descarga también la altura de ola de los dos días anteriores (`prevWaves`). Las previsiones exportadas antes de la versión 19 no la tienen, así que en ellas no se detecta.
 
 ## 2c. Conclusiones: previsión + capturas (versión 14)
+
+**Desde la versión 24**, Conclusiones lee sola las jornadas y capturas de «Lo que hemos pescado» guardadas en el mismo móvil (las dos apps están en la misma dirección web y comparten `localStorage`), incluidas las que comparte el dueño. Se actualizan al abrir la pantalla. Cargar un fichero o leer de Drive sigue funcionando para móviles sin la app de capturas.
 
 Botón **Conclusiones: previsión + capturas** del panel inferior. Cruza las jornadas de la app «Lo que hemos pescado» con las condiciones de cada día y dice cuándo y en qué horarios pescáis más. Solo usa jornadas de **Mar**, **Puerto** y **Embarcación**.
 
@@ -324,14 +335,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="23">` y el texto "Versión de la app: 23 (22 dic 2026)"
+- `index.html`: `<meta name="app-version" content="25">` y el texto "Versión de la app: 25 (23 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v23'`
+- `sw.js`: `VERSION = 'pg-v25'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

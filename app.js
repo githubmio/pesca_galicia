@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '23';
-const APP_DATE = '22 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '25';
+const APP_DATE = '23 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',

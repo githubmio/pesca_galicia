@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '23' };
+const PG_SYNC = { version: '25' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -397,6 +397,43 @@ async function uploadRec(rec, folderId) {
   return (await r.json()).id;
 }
 
+/**
+ * Copia de las llaves (invitaciones.js) en Drive:
+ * «Datos app pesca en Galicia/llaves pesca en Galicia dd-mm-aaaa hh:mm:ss.json».
+ * Sube el fichero y lo comprueba: lo vuelve a leer de Drive y lo compara byte a byte
+ * con lo enviado, y mira que esté en la carpeta y no en la papelera.
+ * tokenP: el token ya pedido dentro del toque del usuario (la ventana de Google solo
+ * puede abrirse ahí); sin él, solo funciona si hay una sesión de Drive abierta.
+ */
+async function saveKeysToDrive(text, { tokenP = null } = {}) {
+  await (tokenP || getToken(false));
+  const folder = await ensureFolder();
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const name = `llaves pesca en Galicia ${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.json`;
+  const meta = {
+    name, parents: [folder], mimeType: 'application/json',
+    description: 'Copia de las llaves de Pesca Galicia (invitaciones y datos compartidos). No la compartas con nadie.',
+    appProperties: { app: 'pesca-galicia', kind: 'llaves' },
+  };
+  const boundary = `pg${Math.random().toString(36).slice(2)}`;
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`
+    + `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${text}\r\n--${boundary}--`;
+  const up = await (await driveFetch(`${DRIVE.upload}/files?uploadType=multipart&fields=id`, {
+    method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body,
+  })).json();
+  // Comprobación: se vuelve a leer de Drive
+  const back = await (await driveFetch(`${DRIVE.api}/files/${up.id}?alt=media`)).text();
+  const info = await (await driveFetch(`${DRIVE.api}/files/${up.id}?fields=id,name,size,parents,trashed`)).json();
+  if (back !== text || info.trashed || !(info.parents || []).includes(folder) || info.name !== name) {
+    await trashRemote(up.id).catch(() => {});   // no dejar una copia mala en Drive
+    throw new SyncError('error', 'La copia se subió, pero al comprobarla en Drive no coincide. Vuelve a intentarlo.');
+  }
+  return { id: up.id, name, folder: DRIVE.folderName, size: Number(info.size) || text.length };
+}
+PG_SYNC.saveKeysToDrive = saveKeysToDrive;
+PG_SYNC.getToken = getToken;
+PG_SYNC.driveConfigured = () => driveConfigured();
+
 async function listRemote(folderId) {
   const out = [];
   let pageToken = '';
@@ -459,6 +496,7 @@ function syncNow({ interactive = false } = {}) {
       for (const f of remote) {
         const eid = f.appProperties?.exportId;
         if (byDrive.has(f.id)) continue;
+        if (f.appProperties?.kind === 'llaves' || /^llaves pesca en Galicia /i.test(f.name)) continue;   // copia de las llaves, no es una previsión
         if (eid && byExport.has(eid)) {
           const rec = byExport.get(eid);
           rec.driveId = f.id; rec.synced = true;
