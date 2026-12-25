@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 25)
+# Pesca Galicia — PWA (versión 26)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -87,6 +87,12 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2i. Pesquero en la cabecera y diálogos nuevos (versión 26)
+
+- Si el punto consultado está a menos de 300 m de uno de «Mis pesqueros», la cabecera del informe muestra su nombre («📍 Espigón de Burela») y debajo el día, las horas y la latitud y longitud. También se ve en la etiqueta del punto del mapa y en el título de la pestaña del navegador.
+- Las ventanas del navegador (`prompt`/`confirm`) se han cambiado por un diálogo propio (`pgAsk` en `app.js`): guardar y borrar pesquero, quitar la llave de GitHub, eliminar invitaciones anuladas y borrar previsiones.
+- Los diálogos (Ajustes y estos nuevos) tienen esquinas redondeadas, sombra, fondo desenfocado, animación y la fila final de botones fija; en el móvil, Ajustes sale como hoja desde abajo.
 
 ## 2h. Copia de las llaves en Google Drive (versión 25)
 
@@ -335,14 +341,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="25">` y el texto "Versión de la app: 25 (23 dic 2026)"
+- `index.html`: `<meta name="app-version" content="26">` y el texto "Versión de la app: 26 (25 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v25'`
+- `sw.js`: `VERSION = 'pg-v26'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

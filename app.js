@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '25';
-const APP_DATE = '23 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '26';
+const APP_DATE = '25 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -233,7 +233,8 @@ function setPoint(lat, lon, pan = false) {
   if (pan) state.map.setView([lat, lon], Math.max(state.map.getZoom(), 12));
 
   const port = nearestPort(state.lat, state.lon);
-  $('#pointLabel').innerHTML =
+  const spotHere = getSpots().find((x) => haversineKm(x.lat, x.lon, state.lat, state.lon) < 0.3);
+  $('#pointLabel').innerHTML = (spotHere ? `<b class="point-spot">📍 ${esc(spotHere.name)}</b>` : '') +
     `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}` +
     `<small>Marea de referencia: ${esc(port.name)} (${fmtNum(port.distKm, 1)} km)</small>`;
   localStorage.setItem(LS.point, JSON.stringify({ lat: state.lat, lon: state.lon }));
@@ -292,20 +293,51 @@ function updateButtons() {
 }
 
 /* ---------------------------------------------------------------------- */
+/* DIÁLOGO PROPIO (en vez de las ventanas del navegador)                   */
+/* pgAsk({ title, text, ok, cancel, danger, input:{ placeholder, value, max } })
+   → Promise: true/false, o el texto escrito (null si se cancela).            */
+/* ---------------------------------------------------------------------- */
+function pgAsk(o) {
+  return new Promise((resolve) => {
+    let dlg = document.getElementById('dlgAsk');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'dlgAsk'; dlg.className = 'dialog dialog-ask';
+      document.body.appendChild(dlg);
+    }
+    dlg.innerHTML = `<form method="dialog" class="dlg-form">
+      <div class="dlg-head"><h2>${esc(o.title || '')}</h2></div>
+      <div class="dlg-body">${o.text ? `<p class="dlg-text">${esc(o.text)}</p>` : ''}
+        ${o.input ? `<input class="dlg-input" type="text" maxlength="${o.input.max || 80}" placeholder="${esc(o.input.placeholder || '')}" value="${esc(o.input.value || '')}" autocomplete="off" enterkeyhint="done">` : ''}</div>
+      <div class="dlg-actions"><button type="button" class="btn secondary" value="no">${esc(o.cancel || 'Cancelar')}</button>
+        <button type="submit" class="btn ${o.danger ? 'danger' : 'primary'}" value="ok">${esc(o.ok || 'Aceptar')}</button></div></form>`;
+    const inp = dlg.querySelector('.dlg-input');
+    const done = (v) => { dlg.classList.add('closing'); setTimeout(() => { dlg.close(); dlg.classList.remove('closing'); }, 140); resolve(v); };
+    dlg.querySelector('[value="no"]').onclick = () => done(o.input ? null : false);
+    dlg.querySelector('form').onsubmit = (e) => { e.preventDefault(); if (o.input && !inp.value.trim()) { inp.focus(); return; } done(o.input ? inp.value : true); };
+    dlg.oncancel = (e) => { e.preventDefault(); done(o.input ? null : false); };
+    dlg.onclick = (e) => { if (e.target === dlg) done(o.input ? null : false); };   // tocar fuera cierra
+    dlg.showModal();
+    if (inp) setTimeout(() => inp.focus(), 50);
+  });
+}
+
+/* ---------------------------------------------------------------------- */
 /* 5. PESQUEROS GUARDADOS                                                 */
 /* ---------------------------------------------------------------------- */
 const getSpots = () => { try { return JSON.parse(localStorage.getItem(LS.spots) || '[]'); } catch { return []; } };
 const setSpots = (s) => localStorage.setItem(LS.spots, JSON.stringify(s));
 
-function saveSpot() {
+async function saveSpot() {
   if (state.lat == null) return;
-  const name = (prompt('Nombre del pesquero:', '') || '').trim();
+  const name = ((await pgAsk({ title: 'Guardar pesquero', text: `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}`, input: { placeholder: 'p. ej. Espigón de Burela', max: 40 }, ok: 'Guardar' })) || '').trim();
   if (!name) return;
   const spots = getSpots();
   spots.push({ id: Date.now().toString(36), name: name.slice(0, 40), lat: state.lat, lon: state.lon });
   setSpots(spots);
   renderSpots();
   toast(`Pesquero “${name}” guardado.`);
+  setPoint(state.lat, state.lon, false);   // para que se vea el nombre
 }
 
 function renderSpots() {
@@ -318,7 +350,7 @@ function renderSpots() {
     </li>`).join('');
 }
 
-function onSpotsClick(e) {
+async function onSpotsClick(e) {
   const go = e.target.closest('[data-go]');
   const del = e.target.closest('[data-del]');
   const spots = getSpots();
@@ -327,7 +359,7 @@ function onSpotsClick(e) {
     if (s) setPoint(s.lat, s.lon, true);
   } else if (del) {
     const s = spots.find((x) => x.id === del.dataset.del);
-    if (s && confirm(`¿Borrar “${s.name}”?`)) {
+    if (s && await pgAsk({ title: `¿Borrar «${s.name}»?`, text: 'Se quita de «Mis pesqueros». Las previsiones guardadas no se borran.', ok: 'Borrar', danger: true })) {
       setSpots(spots.filter((x) => x.id !== s.id));
       renderSpots();
     }
@@ -981,8 +1013,13 @@ function render(q, d, fromCache) {
   const expBtn = $('#btnExport');
   if (expBtn) { expBtn.hidden = mode === 'archive'; expBtn.disabled = false; }
   const body = $('#resBody');
-  $('#resTitle').textContent = fmtDayLong(q.date).replace(/^./, (c) => c.toUpperCase());
-  $('#resSub').textContent = `${String(q.from).padStart(2, '0')}:00 a ${String(q.to).padStart(2, '0')}:00 en ${q.lat.toFixed(4)}, ${q.lon.toFixed(4)}`;
+  // Cabecera: el pesquero de «Mis pesqueros» (si el punto es uno de ellos), el día, las horas y la posición
+  const spot = q.spot || (typeof spotNameFor === 'function' ? spotNameFor(q) : null);
+  const day = fmtDayLong(q.date).replace(/^./, (c) => c.toUpperCase());
+  const hours = `${String(q.from).padStart(2, '0')}:00 a ${String(q.to).padStart(2, '0')}:00`;
+  $('#resTitle').textContent = spot ? `📍 ${spot}` : day;
+  $('#resSub').textContent = spot ? `${day} · ${hours} · ${q.lat.toFixed(4)}, ${q.lon.toFixed(4)}` : `${hours} en ${q.lat.toFixed(4)}, ${q.lon.toFixed(4)}`;
+  document.title = spot ? `${spot} · Pesca Galicia` : 'Pesca Galicia';
 
   const banner = $('#resBanner');
   const msgs = [];

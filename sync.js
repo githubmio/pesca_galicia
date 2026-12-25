@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '25' };
+const PG_SYNC = { version: '26' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -764,7 +764,7 @@ async function onAnalysisClick(e) {
     renderAnalysis();
   } else if (t.dataset.del) {
     const rec = find(t.dataset.del);
-    if (!rec || !confirm(`¿Borrar la previsión del ${dayOf(rec.json)} (${placeOf(rec.json)})?${rec.driveId ? ' También se enviará a la papelera de Google Drive.' : ''}`)) return;
+    if (!rec || !await pgAsk({ title: '¿Borrar esta previsión?', text: `¿Borrar la previsión del ${dayOf(rec.json)} (${placeOf(rec.json)})?${rec.driveId ? ' También se enviará a la papelera de Google Drive.' : ''}`, ok: 'Borrar', danger: true })) return;
     if (rec.driveId) { rec.deleted = true; await histPut(rec); } else { await histDel(rec.exportId); }
     an.selected.delete(rec.exportId);
     await renderAnalysis();

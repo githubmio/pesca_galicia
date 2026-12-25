@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '25',
+  version: '26',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil
@@ -604,8 +604,8 @@ function bindInvites() {
   });
   body.querySelector('#invJson')?.addEventListener('click', () => download('invitaciones.json', configJson()));
   body.querySelector('#invPublish')?.addEventListener('click', autoPublish);
-  body.querySelector('#invGhOff')?.addEventListener('click', () => {
-    if (!confirm('¿Quitar la llave de GitHub de este móvil? Tendrás que volver a subir invitaciones.json a mano.')) return;
+  body.querySelector('#invGhOff')?.addEventListener('click', async () => {
+    if (!await pgAsk({ title: '¿Quitar la llave de GitHub?', text: 'Se borra de este móvil. Tendrás que volver a subir invitaciones.json a mano.', ok: 'Quitar', danger: true })) return;
     invSet(INV.ls.gh, null); toast('Llave de GitHub quitada de este móvil'); renderInvites();
   });
   body.querySelector('#invGhSave')?.addEventListener('click', async () => {
@@ -675,14 +675,14 @@ function bindInvites() {
   };
   body.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.rev, true)));
   // Eliminar anuladas: salen de la lista pero su código queda anulado para siempre
-  const purge = (ids) => {
+  const purge = async (ids) => {
     const list = invGet(INV.ls.list) || [];
     const del = list.filter((x) => x.revocada && ids.includes(x.id));
     if (!del.length) return;
     const msg = del.length === 1
       ? `¿Eliminar la invitación de ${del[0].n || 'sin nombre'}? Seguirá anulada para siempre y no se podrá reactivar.`
       : `¿Eliminar las ${del.length} invitaciones anuladas? Seguirán anuladas para siempre y no se podrán reactivar.`;
-    if (!confirm(msg)) return;
+    if (!await pgAsk({ title: 'Confirmar', text: msg, ok: 'Sí, seguir', danger: /borrar|eliminar|anular|nuevas/i.test(msg) })) return;
     invSet(INV.ls.purged, [...new Set([...(invGet(INV.ls.purged) || []), ...del.map((x) => x.id)])]);
     invSet(INV.ls.list, list.filter((x) => !del.includes(x)));
     toast(del.length === 1 ? 'Invitación eliminada' : `${del.length} invitaciones eliminadas`);

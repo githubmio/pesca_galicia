@@ -646,3 +646,37 @@ button, select, input { font: inherit; color: inherit; }
 .inv-keys { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 2600; border-color: #C79100; }
 .inv-drive { margin: 8px 0 4px; }
 .inv-drive p { margin: 0 0 6px; }
+
+/* ============ DIÁLOGOS (v26): más limpios, con animación ============ */
+.dialog { border: none; border-radius: 22px; padding: 0; width: min(94vw, 460px); max-height: min(90vh, 780px); background: var(--paper); color: var(--ink);
+  box-shadow: 0 24px 60px rgba(10,22,32,.35), 0 2px 8px rgba(10,22,32,.18); overflow: hidden; }
+.dialog[open] { animation: dlgIn .2s cubic-bezier(.2,.8,.2,1); }
+.dialog.closing { animation: dlgOut .14s ease-in forwards; }
+.dialog::backdrop { background: rgba(10,22,32,.5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.dialog > form { display: flex; flex-direction: column; max-height: inherit; overflow: auto; padding: 22px 20px 0; }
+.dialog h2 { font-size: 21px; margin: 0 0 8px; }
+.dialog .dlg-sub { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
+.dialog .field input, .dialog .field select { border-radius: 12px; }
+.dialog > form > *, .dialog > form > .btn.btn { flex: none; }
+.dialog form > .actions:last-child, .dialog .dlg-actions { position: sticky; bottom: 0; display: flex; gap: 10px; margin: 14px -20px 0; padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
+  background: var(--paper); border-top: 1px solid var(--line); box-shadow: 0 -8px 18px rgba(10,22,32,.06); }
+.dialog .btn { border-radius: 12px; }
+.dialog-ask { width: min(92vw, 400px); }
+.dialog-ask > form { padding-top: 22px; }
+.dialog-ask .dlg-actions { position: static; border-top: 0; box-shadow: none; margin: 16px 0 0; padding: 0 0 20px; }
+.dialog-ask .dlg-actions .btn { flex: 1; }
+.dlg-text { color: var(--rock); margin: 0 0 12px; line-height: 1.45; font-size: 16px; overflow-wrap: anywhere; }
+.dlg-input { width: 100%; height: 52px; border: 2px solid var(--ink); border-radius: 12px; padding: 0 14px; font-size: 17px; box-sizing: border-box; }
+.dlg-input:focus { outline: 3px solid var(--buoy); outline-offset: 1px; }
+.dlg-actions .btn.danger { background: var(--alert); color: #fff; border-color: var(--alert); }
+@keyframes dlgIn { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dlgOut { to { opacity: 0; transform: translateY(10px) scale(.98); } }
+@media (max-width: 560px) {
+  .dialog:not(.dialog-ask) { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 22px 22px 0 0; max-height: 92vh; }
+  .dialog:not(.dialog-ask) > form::before { content: ""; display: block; width: 42px; height: 5px; border-radius: 3px; background: var(--line); margin: -10px auto 12px; flex: none; }
+  .dialog:not(.dialog-ask)[open] { animation: dlgUp .24s cubic-bezier(.2,.8,.2,1); }
+}
+@keyframes dlgUp { from { transform: translateY(60px); opacity: .3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dialog[open], .dialog.closing { animation: none; } }
+/* Pesquero en la etiqueta del punto */
+.point-spot { display: block; font-size: 17px; }
