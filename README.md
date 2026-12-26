@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 26)
+# Pesca Galicia — PWA (versión 27)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -87,6 +87,15 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2j. Nombres de las exportaciones, mar de fondo y enlace con «Lo que hemos pescado» (versión 27)
+
+- **Nombre de las previsiones exportadas**: `prevision <lugar> <dd-mm-aaaa> <hh>-<hh>h.json`, por ejemplo `prevision Espigón de Burela 26-12-2026 07-13h.json`. El lugar es el nombre del pesquero guardado (a menos de 300 m); si no hay pesquero, la latitud y longitud. El PDF propone el mismo nombre.
+- **Consejos de mar de fondo** para la pesca en general (no solo lubina).
+- **Enlace directo** (lo usa «Lo que hemos pescado»):
+  - `#q=lat,lon,aaaa-mm-dd,desde,hasta` consulta ese punto, día y horas; con `&export=1` la previsión se guarda en el historial para enlazarla a la jornada.
+  - `#prev=<exportId>` abre una previsión guardada (si no está en este móvil, se vuelve a consultar con `q` si el día aún se puede consultar).
+  - `&back=<url>` muestra el botón «↩ Volver» a la otra app.
 
 ## 2i. Pesquero en la cabecera y diálogos nuevos (versión 26)
 
@@ -341,14 +350,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="26">` y el texto "Versión de la app: 26 (25 dic 2026)"
+- `index.html`: `<meta name="app-version" content="27">` y el texto "Versión de la app: 27 (26 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v26'`
+- `sw.js`: `VERSION = 'pg-v27'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

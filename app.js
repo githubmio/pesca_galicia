@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '26';
-const APP_DATE = '25 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '27';
+const APP_DATE = '26 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -1550,11 +1550,11 @@ function analyzeSwell(q, d) {
   // --- Consecuencias para la pesca y la seguridad ---
   const tips = [];
   if (!present) {
-    tips.push('Mar sin fondo: aguas más claras y tranquilas. La lubina estará más desconfiada; busca espumas de viento, corrientes de marea o pesca con poca luz.');
+    tips.push('Mar sin fondo: agua clara y tranquila. Los peces suelen estar más desconfiados: afina los bajos, pesca con poca luz o busca corrientes de marea y zonas con algo de movimiento. Buen día para técnicas finas (boya, eging, spinning ligero) y para pescar en roca con seguridad.');
   } else {
-    if (level <= 2 && ts >= 8 && ts <= 12) tips.push('Buen escenario para lubina: un mar de fondo moderado genera aguas blancas y oxigenadas en playas y puntas expuestas.');
-    if (ts > 12) tips.push(`Periodo ${periodTxt}: las series llegan espaciadas y rompen con más fuerza y más lejos de la orilla. Fuera del rango ideal de 6–8 s de los consejos: mejor playas medianas o resguardadas.`);
-    if (level >= 3) tips.push('Con este mar de fondo, las playas grandes y abiertas tendrán resaca y corrientes fuertes: busca playas pequeñas, ensenadas o el interior de las rías.');
+    if (level <= 2 && ts >= 8 && ts <= 12) tips.push('Mar de fondo moderado: agua movida, blanca y oxigenada en playas y puntas expuestas, que remueve alimento. Suele activar a los peces de rompiente y de roca; en surfcasting, usa plomo que agarre.');
+    if (ts > 12) tips.push(`Periodo ${periodTxt}: las series llegan espaciadas y rompen con más fuerza y más lejos de la orilla. En playa abierta el plomo garrea y la boya no se controla: mejor playas medianas o resguardadas.`);
+    if (level >= 3) tips.push('Con este mar de fondo, las playas grandes y abiertas tendrán resaca, corrientes fuertes y mucha ova o algas sueltas: busca playas pequeñas, ensenadas, puertos o el interior de las rías.');
     if (hs >= 1.5 && ts >= 12) tips.push(`<b>Peligro en rocas y espigones:</b> cada cierto tiempo entran series de olas mucho mayores que la media (la ola máxima probable ronda los ${fmtNum(hmax, 1)} m). No pesques en roca baja ni de espaldas al mar.`);
     if (trendD >= 0.3) tips.push('Al ir creciendo, la última parte de tu salida será la más exigente: ten prevista una retirada segura.');
   }
@@ -2386,7 +2386,7 @@ function exportPdf() {
   const { q } = r;
   const prevTitle = document.title;
   // El título será el nombre propuesto para el fichero PDF
-  document.title = `Pesca_${q.date}_${pad2(q.from)}-${pad2(q.to)}h_${q.lat.toFixed(3)}_${q.lon.toFixed(3)}`;
+  document.title = typeof exportBaseName === 'function' ? exportBaseName(q) : `prevision ${q.date}`;
   const when = new Date().toLocaleString('es-ES', { timeZone: CONFIG.tz, dateStyle: 'short', timeStyle: 'short' });
   $('#printFoot').innerHTML =
     `Informe generado con Pesca Galicia el ${esc(when)}. Punto: ${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} · ` +
@@ -2542,6 +2542,7 @@ function init() {
   on('#spotsList', 'click', onSpotsClick);
   on('#btnLast', 'click', showLast);
   if ($('#btnLast')) $('#btnLast').hidden = !loadCache();
+  setTimeout(handleDeepLink, 300);   // enlace desde «Lo que hemos pescado»
   on('#btnClose', 'click', () => {
     $('#results').hidden = true;
     if (state.returnTo === 'analysis' && typeof showAnalysis === 'function') showAnalysis(false);
@@ -2581,5 +2582,59 @@ function init() {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW no registrado', e));
   }
 }
+
+/* ---------------------------------------------------------------------- */
+/* ENLACE DIRECTO (desde «Lo que hemos pescado»)                           */
+/*  #q=lat,lon,aaaa-mm-dd,desde,hasta  → consulta ese punto, día y horas      */
+/*  &export=1 → la guarda en el historial (para adjuntarla a la jornada)      */
+/*  #prev=<exportId> → abre esa previsión guardada (si no está: hace la #q)   */
+/*  &back=<url> → botón para volver a la otra app                             */
+/* ---------------------------------------------------------------------- */
+async function handleDeepLink() {
+  const h = location.hash.slice(1);
+  if (!h || !/(^|&)(q|prev)=/.test(h)) return;
+  const p = new URLSearchParams(h), prev = p.get('prev'), qq = p.get('q'), back = p.get('back');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (back && /^https?:\/\//.test(back) && new URL(back).origin === location.origin) showBackBar(back);
+  if (prev && typeof histAll === 'function') {
+    const rec = (await histAll()).find((x) => x.exportId === prev && !x.deleted);
+    if (rec) { openArchive(rec); state.returnTo = null; return; }
+    toast('Esa previsión no está guardada en este móvil: se vuelve a consultar ese día.', 6000);
+  }
+  if (!qq) return;
+  const [lat, lon, date, from, to] = qq.split(',');
+  if (![...$('#selDate').options].some((o) => o.value === date)) {
+    toast('Pesca Galicia solo consulta de hoy a dentro de 7 días: ese día ya no se puede consultar.', 7000);
+    return;
+  }
+  setPoint(+lat, +lon, true);
+  $('#selDate').value = date;
+  $('#selFrom').value = String(Math.max(0, Math.min(22, +from || 0)));
+  $('#selTo').value = String(Math.max(+$('#selFrom').value + 1, Math.min(23, +to || 23)));
+  validateRange();
+  await consult();
+  if (p.get('export') === '1') saveForJornada();
+}
+/** Guarda en el historial la previsión que se está viendo (sin pedir Drive: se sube en la próxima sincronización) */
+async function saveForJornada() {
+  const r = state.lastRender;
+  if (!r || r.mode === 'archive' || typeof buildExport !== 'function') return;
+  try {
+    const key = sourceKeyOf(r.q, r.d);
+    if (!(await histAll()).some((x) => x.sourceKey === key && !x.deleted)) {
+      const { json, fileName } = buildExport(r.q, r.d, {});
+      await histPut({ exportId: json.exportId, exportedAt: json.exportedAt, sourceKey: key, fileName, json, synced: false, driveId: null });
+      updateAnalysisButton();
+    }
+    toast('✓ Previsión guardada para tu jornada. Vuelve a «Lo que hemos pescado»: se adjunta sola.', 8000);
+  } catch (e) { toast(`No se pudo guardar la previsión: ${e.message}`, 6000); }
+}
+function showBackBar(url) {
+  let el = document.getElementById('backBar');
+  if (!el) { el = document.createElement('div'); el.id = 'backBar'; el.className = 'inv-also back-bar'; document.body.appendChild(el); }
+  el.innerHTML = `<span>Has venido desde «Lo que hemos pescado»</span><a class="btn primary sm" href="${esc(url)}">↩ Volver</a><button class="btn secondary sm" type="button" aria-label="Cerrar">✕</button>`;
+  el.querySelector('button').onclick = () => el.remove();
+}
+window.addEventListener('hashchange', handleDeepLink);
 
 document.addEventListener('DOMContentLoaded', init);

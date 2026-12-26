@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '26' };
+const PG_SYNC = { version: '27' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -90,6 +90,12 @@ const histDel = (id) => idbTx('readwrite', (st) => st.delete(id));
 const rnd = (v, n = 1) => (v == null || isNaN(v) ? null : Math.round(Number(v) * 10 ** n) / 10 ** n);
 const stripTags = (s) => String(s ?? '').replace(/<[^>]+>/g, '');
 const newId = () => (crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+/** «prevision <lugar> <dd-mm-aaaa> <hh>-<hh>h»: el pesquero guardado (o la posición), el día y las horas */
+function exportBaseName(q) {
+  const lugar = (spotNameFor(q) || `${q.lat.toFixed(4)} ${q.lon.toFixed(4)}`).replace(/[\\/:*?"<>|#%&']+/g, ' ').replace(/\s+/g, ' ').trim();
+  const [yy, mm, dd] = q.date.split('-');
+  return `prevision ${lugar} ${dd}-${mm}-${yy} ${pad2(q.from)}-${pad2(q.to)}h`;
+}
 const sourceKeyOf = (q, d) => [q.lat, q.lon, q.date, q.from, q.to, d.fetchedAt].join('|');
 const maxOf = (arr) => { const v = arr.filter((x) => x != null && !isNaN(x)); return v.length ? Math.max(...v) : null; };
 const minOf = (arr) => { const v = arr.filter((x) => x != null && !isNaN(x)); return v.length ? Math.min(...v) : null; };
@@ -248,8 +254,8 @@ function buildExport(q, d, extra = {}) {
     },
     datos: d,
   };
-  const stamp = madridStamp(new Date(exportedAt));
-  const fileName = `prevision_${q.date}_${pad2(q.from)}-${pad2(q.to)}h_${q.lat.toFixed(4)}_${q.lon.toFixed(4)}_${stamp}.json`;
+  // «prevision <lugar> <dd-mm-aaaa> <hh>-<hh>h.json»: el pesquero (o la posición), el día y las horas consultadas
+  const fileName = `${exportBaseName(q)}.json`;
   return { json, fileName };
 }
 

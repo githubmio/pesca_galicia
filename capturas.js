@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '26',
+  version: '27',
   entornos: ['Mar', 'Puerto', 'Embarcación'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
@@ -338,7 +338,7 @@ const FACTORS = [
   { key: 'viento', name: 'Viento', get: (r) => (!r.cond?.viento ? null : r.cond.viento.v < 10 ? 'Calma (<10 km/h)' : r.cond.viento.v >= 28 ? 'Fuerte (≥28 km/h)' : `Brisa ${r.cond.viento.rel || ''}`.trim()), order: ['Calma (<10 km/h)', 'Brisa de mar', 'Brisa lateral', 'Brisa de tierra', 'Fuerte (≥28 km/h)'] },
   { key: 'luz', name: 'Luz', get: (r) => r.cond?.luz || MOMENTO_LUZ[r.j.momento] || null, order: ['Amanecer', 'Día', 'Anochecer', 'Noche'] },
   { key: 'momento', name: 'Momento apuntado', get: (r) => ({ 'Media mañana': 'Mañana', 'Media tarde': 'Tarde', 'Noche 1ª parte': 'Noche', 'Noche 2ª parte': 'Noche' }[r.j.momento] || r.j.momento || null), order: ['Amanecer', 'Mañana', 'Mediodía', 'Tarde', 'Anochecer', 'Noche'] },
-  { key: 'tipo', name: 'Tipo de pesca (apuntado)', get: (r) => { const t = r.j.tipoPesca; return Array.isArray(t) ? (t.length ? t : null) : t || null; }, order: ['Surfcasting', 'Spinning', 'Flotador', 'Jigs', 'Eging', 'Metralleta', 'Fondo', 'Curricán', 'Jigging'] },
+  { key: 'tipo', name: 'Tipo de pesca (apuntado)', get: (r) => { let t = r.j.tipoPesca; t = Array.isArray(t) ? t : t ? [t] : []; t = t.map((x) => (x === 'Flotador' ? 'Boya' : x)); return t.length ? t : null; }, order: ['Surfcasting', 'Spinning', 'Boya', 'Eging', 'Fondo', 'Metralleta', 'Jigs', 'Mosca', 'Carpfishing', 'Curricán', 'Jigging'] },
   { key: 'costa', name: 'Viento respecto a la costa (apuntado)', get: (r) => r.j.vientoCosta || null, order: ['De frente', 'De espalda', 'De lado (izquierda)', 'De lado (derecha)'] },
   { key: 'luna', name: 'Luna', get: (r) => r.cond?.luna?.grupo, order: ['Nueva', 'Creciente', 'Llena', 'Menguante'] },
   { key: 'solunar', name: 'Periodo solunar', get: (r) => (r.cond ? (r.cond.solunar ? 'Dentro de un periodo' : 'Fuera') : null), order: ['Dentro de un periodo', 'Fuera'] },

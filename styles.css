@@ -680,3 +680,7 @@ button, select, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .dialog[open], .dialog.closing { animation: none; } }
 /* Pesquero en la etiqueta del punto */
 .point-spot { display: block; font-size: 17px; }
+
+/* v27: barra para volver a «Lo que hemos pescado» (usa el estilo de .inv-also) */
+.back-bar { z-index: 3000; }
+.back-bar .btn { flex: none; }
