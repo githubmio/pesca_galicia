@@ -54,7 +54,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '28';
+const APP_VERSION = '29';
 const APP_DATE = '27 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
@@ -406,6 +406,15 @@ function openSettings() {
   if ($('#inpTideOffset')) $('#inpTideOffset').value = getSettings().tideOffsetMin;
   if ($('#mgTest')) { $('#mgTest').textContent = ''; $('#mgTest').className = 'hint'; }
   const src = getSettings().keySource;
+  if ($('#inpGcid') && typeof clientIdParts === 'function') {
+    const g = clientIdParts();
+    $('#inpGcid').value = l.gcid || '';
+    $('#inpGcid').placeholder = g.file ? 'Usando el de config.js' : g.lq ? 'Usando el de «Lo que hemos pescado»' : '123456-abc.apps.googleusercontent.com';
+    $('#gcidSource').textContent = g.from === 'dispositivo' ? 'ID activo: el guardado en este dispositivo (vale también para «Lo que hemos pescado»).'
+      : g.from === 'config.js' ? 'ID activo: el de config.js. Si escribes uno aquí, manda el de aquí.'
+      : g.from === 'lq' ? 'ID activo: el de «Lo que hemos pescado» de este móvil.'
+      : 'Sin ID: no se puede conectar con Google Drive.';
+  }
   $('#keySource').textContent = src === 'config.js' ? 'Clave activa: la de config.js.'
     : src === 'dispositivo' ? 'Clave activa: la guardada en este dispositivo.'
     : 'No hay clave: se usa solo Open-Meteo.';
@@ -421,6 +430,7 @@ function onSettingsClose() {
   // Solo se guarda lo que difiere del fichero; vacío = usar config.js
   localStorage.setItem(LS.settings, JSON.stringify({
     key, base: base && base !== f.base ? base : '',
+    gcid: ($('#inpGcid')?.value || '').trim(),
     tideOffsetMin: off != null && off !== fileOff ? Math.max(-180, Math.min(180, Math.round(off))) : '',
   }));
   toast(key ? 'Clave guardada en este dispositivo.' : f.key ? 'Usando la clave de config.js.' : 'Sin clave: se usará Open-Meteo.');
@@ -2640,6 +2650,13 @@ function init() {
   on('#btnSettings', 'click', openSettings);
   on('#btnMgTest', 'click', testMeteoGalicia);
   on('#dlgSettings', 'close', onSettingsClose);
+  // El ID de Google se guarda al escribirlo, para poder pulsar «Conectar» sin cerrar Ajustes
+  on('#inpGcid', 'change', () => {
+    const l = localConfig(); l.gcid = $('#inpGcid').value.trim();
+    localStorage.setItem(LS.settings, JSON.stringify(l));
+    if (typeof drive !== 'undefined') { drive.token = null; drive.exp = 0; }
+    if (typeof renderDriveSettings === 'function') renderDriveSettings();
+  });
   on('#btnQuery', 'click', consult);
   on('#btnSave', 'click', saveSpot);
   on('#spotsList', 'click', onSpotsClick);

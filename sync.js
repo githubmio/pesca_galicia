@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '28' };
+const PG_SYNC = { version: '29' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -287,10 +287,16 @@ function madridStamp(date) {
 /* ---------------------------------------------------------------------- */
 const drive = { token: null, exp: 0, gisPromise: null };
 
-function clientId() {
-  const id = String(window.PG_CONFIG?.googleClientId || '').trim();
-  return /^PEGA_AQUI/i.test(id) ? '' : id;
+/** ID de cliente de Google: Ajustes de este móvil > config.js > el de «Lo que hemos pescado» (misma web) */
+function clientIdParts() {
+  const ok = (v) => { v = String(v || '').trim(); return /^PEGA_AQUI/i.test(v) ? '' : v; };
+  let dev = '', lq = '';
+  try { dev = ok(JSON.parse(localStorage.getItem('pg.settings') || '{}').gcid); } catch { /* nada */ }
+  try { lq = ok(JSON.parse(localStorage.getItem('lqhp.settings') || '{}').clientId); } catch { /* nada */ }
+  const file = ok(window.PG_CONFIG?.googleClientId);
+  return { dev, file, lq, id: dev || file || lq, from: dev ? 'dispositivo' : file ? 'config.js' : lq ? 'lq' : null };
 }
+function clientId() { return clientIdParts().id; }
 const driveConfigured = () => !!clientId();
 const tokenValid = () => !!drive.token && drive.exp > Date.now() + 60000;
 
@@ -918,7 +924,7 @@ function renderDriveSettings() {
   const info = $('#driveInfo');
   if (!info) return;
   if (!driveConfigured()) {
-    info.textContent = `${NOT_CONFIGURED}: falta googleClientId en config.js. Las previsiones se guardan solo en este móvil.`;
+    info.textContent = `${NOT_CONFIGURED}: falta el ID de cliente de Google (escríbelo arriba). Mientras, las previsiones se guardan solo en este móvil.`;
   } else if (tokenValid()) {
     info.textContent = `Conectado. Las previsiones se guardan en la carpeta “${DRIVE.folderName}”.`;
   } else {
