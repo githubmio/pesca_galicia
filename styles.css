@@ -684,3 +684,19 @@ button, select, input { font: inherit; color: inherit; }
 /* v27: barra para volver a «Lo que hemos pescado» (usa el estilo de .inv-also) */
 .back-bar { z-index: 3000; }
 .back-bar .btn { flex: none; }
+
+/* v28: temporales recientes (Mejores horas) */
+.storm-alert { background: #fdecea; border: 2px solid #c62828; color: #8e1b1b; border-radius: 12px; padding: 12px 14px; margin: 6px 0 12px; }
+.storm-alert b { color: #b71c1c; }
+.storm-alert p { margin: 6px 0 0; color: #5f1616; line-height: 1.45; }
+.storm-gruesa { background: #fff6e0; border-left: 4px solid #e0a100; padding: 8px 10px; border-radius: 8px; }
+.storm-bars { display: flex; gap: 6px; align-items: flex-end; height: 130px; margin: 10px 0 4px; }
+.storm-bars .sb { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.storm-bars .b { width: 100%; max-width: 34px; border-radius: 6px 6px 2px 2px; background: #4a90c8; }
+.storm-bars .amb .b { background: #e0a100; }
+.storm-bars .red .b { background: #c62828; }
+.storm-bars .na .b { background: transparent; }
+.storm-bars .prev .b { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.45) 0 4px, transparent 4px 8px); }
+.storm-bars .v { font-size: 11px; font-weight: 700; margin-bottom: 2px; }
+.storm-bars .l { font-size: 10px; margin-top: 4px; white-space: nowrap; opacity: .8; }
+.storm-bars .cur .l { font-weight: 800; opacity: 1; }

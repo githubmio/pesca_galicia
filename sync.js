@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '27' };
+const PG_SYNC = { version: '28' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -95,6 +95,21 @@ function exportBaseName(q) {
   const lugar = (spotNameFor(q) || `${q.lat.toFixed(4)} ${q.lon.toFixed(4)}`).replace(/[\\/:*?"<>|#%&']+/g, ' ').replace(/\s+/g, ' ').trim();
   const [yy, mm, dd] = q.date.split('-');
   return `prevision ${lugar} ${dd}-${mm}-${yy} ${pad2(q.from)}-${pad2(q.to)}h`;
+}
+/**
+ * Cada consulta se guarda sola en el historial del móvil (sin subirla a Drive ni mostrarla
+ * en «Análisis»): así «Lo que hemos pescado» puede copiarla en la jornada aunque no se
+ * pulse «Exportar previsiones». Se guardan las 40 últimas.
+ */
+async function autoKeep(q, d) {
+  try {
+    const key = sourceKeyOf(q, d), all = await histAll();
+    if (all.some((x) => x.sourceKey === key && !x.deleted)) return;
+    const { json, fileName } = buildExport(q, d, {});
+    await histPut({ exportId: json.exportId, exportedAt: json.exportedAt, sourceKey: key, fileName, json, synced: false, driveId: null, auto: true });
+    const autos = all.filter((x) => x.auto).sort((a, b) => String(b.exportedAt).localeCompare(String(a.exportedAt)));
+    for (const x of autos.slice(39)) await histDel(x.exportId);
+  } catch (e) { console.warn('[Pesca Galicia] No se pudo guardar la consulta', e); }
 }
 const sourceKeyOf = (q, d) => [q.lat, q.lon, q.date, q.from, q.to, d.fetchedAt].join('|');
 const maxOf = (arr) => { const v = arr.filter((x) => x != null && !isNaN(x)); return v.length ? Math.max(...v) : null; };
@@ -251,6 +266,7 @@ function buildExport(q, d, extra = {}) {
         celda: d.marine.cell || null,
       } : null,
       avisos: d.warnings || [],
+      temporal: typeof stormInfo === 'function' ? stormBrief(stormInfo(q, d)) : null,
     },
     datos: d,
   };
@@ -487,9 +503,9 @@ function syncNow({ interactive = false } = {}) {
         await histDel(rec.exportId);
       }
       // b) Pendientes de subir
-      for (const rec of (await histAll()).filter((r) => !r.driveId)) {
+      for (const rec of (await histAll()).filter((r) => !r.driveId && !r.auto)) {
         rec.driveId = await uploadRec(rec, folder);
-        rec.synced = true;
+        rec.synced = true; rec.upAt = Date.now();
         await histPut(rec);
         up++;
       }
@@ -525,7 +541,8 @@ function syncNow({ interactive = false } = {}) {
       }
       // d) Borrados en Drive (desde otro móvil o a mano) → fuera del historial
       for (const rec of local) {
-        if (rec.driveId && !remoteIds.has(rec.driveId)) { await histDel(rec.exportId); gone++; }
+        // (lo recién subido puede tardar en salir en la lista de Drive: no se borra)
+        if (rec.driveId && !remoteIds.has(rec.driveId) && !(rec.upAt && Date.now() - rec.upAt < 30 * 60000)) { await histDel(rec.exportId); gone++; }
       }
       lsSet(LS_SYNC.lastSync, String(Date.now()));
       return setSync('ok', { up, down, gone });
@@ -590,6 +607,7 @@ async function exportForecast() {
     // 1) Guardar en el historial del móvil (si no estaba ya)
     const key = sourceKeyOf(r.q, r.d);
     const existing = (await histAll()).find((x) => x.sourceKey === key && !x.deleted);
+    if (existing?.auto) { existing.auto = false; await histPut(existing); }   // estaba guardada sola: ahora también va a Drive
     if (!existing) {
       const depth = await Promise.race([
         depthAt(r.q.lat, r.q.lon).catch(() => null),
@@ -639,7 +657,7 @@ async function updateAnalysisButton() {
   const b = $('#btnAnalysis');
   if (!b) return;
   try {
-    const n = (await histAll()).filter((r) => !r.deleted).length;
+    const n = (await histAll()).filter((r) => !r.deleted && !r.auto).length;
     b.textContent = n ? `Análisis de previsiones pasadas (${n})` : 'Análisis de previsiones pasadas';
   } catch { /* sin IndexedDB */ }
 }
@@ -665,7 +683,7 @@ const dayOf = (j) => fmtDayLong(j.consulta.fecha).replace(/^./, (c) => c.toUpper
 async function renderAnalysis() {
   const body = $('#anBody');
   let recs = [];
-  try { recs = (await histAll()).filter((r) => !r.deleted && r.json?.schema === SCHEMA); }
+  try { recs = (await histAll()).filter((r) => !r.deleted && !r.auto && r.json?.schema === SCHEMA); }
   catch (e) { body.innerHTML = `<p class="loading">No se puede leer el historial: ${esc(e.message)}</p>`; return; }
 
   const pending = recs.filter((r) => !r.driveId).length;
@@ -746,7 +764,7 @@ function updateCompareBar() {
 async function onAnalysisClick(e) {
   const t = e.target.closest('[data-sel],[data-view],[data-same],[data-del]');
   if (!t) return;
-  const recs = (await histAll()).filter((r) => !r.deleted);
+  const recs = (await histAll()).filter((r) => !r.deleted && !r.auto);
   const find = (id) => recs.find((r) => r.exportId === id);
 
   if (t.dataset.sel) {

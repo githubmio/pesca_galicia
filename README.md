@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 27)
+# Pesca Galicia — PWA (versión 28)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -87,6 +87,14 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2k. Temporales recientes y consultas guardadas solas (versión 28)
+
+- **Mejores horas › Temporales recientes**: ola máxima de cada uno de los 7 días antes del día consultado (Open-Meteo Marine) con barras. Si algún día llegó a 4 m o más, aviso en rojo con la estimación de los días que tarda el mar en asentarse y el agua en aclarar (3 a 6 días según la ola, +1 si llovió 30 mm o más en los 4 días anteriores) y del efecto ese día: fuerte, moderado, buena ventana o poco. Con 3 a 4 m: aviso de mar gruesa. Se guarda también en la previsión exportada (`resumen.temporal`).
+- **Cada consulta se guarda sola** en el historial del móvil (marcada `auto`, las 40 últimas; no se sube a Drive ni sale en «Análisis»). Así «Lo que hemos pescado» puede copiarla en la jornada sin pulsar «Exportar previsiones». Exportar la sigue subiendo a Drive.
+- **`#prevlq=<id>`**: abre la copia de la previsión que guarda la jornada de «Lo que hemos pescado» (la deja en `localStorage['pg.prevOpen']`), aunque este móvil ya no la tenga.
+- **Conclusiones** usa también esa copia de la jornada cuando no encuentra la previsión en el historial.
+- La sincronización con Drive ya no borra del móvil una previsión recién subida que Drive aún no lista.
 
 ## 2j. Nombres de las exportaciones, mar de fondo y enlace con «Lo que hemos pescado» (versión 27)
 
@@ -350,14 +358,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="27">` y el texto "Versión de la app: 27 (26 dic 2026)"
+- `index.html`: `<meta name="app-version" content="28">` y el texto "Versión de la app: 28 (27 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v27'`
+- `sw.js`: `VERSION = 'pg-v28'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

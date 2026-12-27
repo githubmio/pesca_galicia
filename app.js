@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '27';
-const APP_DATE = '26 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '28';
+const APP_DATE = '27 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -766,6 +766,16 @@ async function fetchAll(q) {
     .then((r) => r[0]?.hourly || null)
     .catch(() => null);
 
+  // Los 7 días antes del día consultado (y ese día): ¿hubo temporal? (pestaña «Mejores horas»)
+  const stormP = marineP
+    .then((m) => fetchMarine([m.cell || { lat: q.lat, lon: q.lon }], q.date, 'wave_height,swell_wave_height', { start: addDays(q.date, -7), end: q.date }))
+    .then((r) => r[0]?.hourly || null)
+    .catch(() => null);
+  const stormDayP = fetchJSON(`${CONFIG.forecastURL}?` + qs({
+    latitude: q.lat, longitude: q.lon, daily: 'precipitation_sum,wind_gusts_10m_max', wind_speed_unit: 'kmh',
+    timezone: CONFIG.tz, start_date: addDays(q.date, -7), end_date: q.date,
+  })).then((j) => j.daily || null).catch(() => null);
+
   // Tendencias de los próximos 7 días (desde hoy, no desde el día elegido)
   const trendP = fetchTrend(q, marineP, port, s).catch((e) => { console.warn('[Pesca Galicia] Tendencias:', e); return null; });
 
@@ -796,6 +806,7 @@ async function fetchAll(q) {
     forecast: fc.value,
     marine: marine.status === 'fulfilled' ? marine.value : null,
     prevWaves: await prevWavesP,
+    storm: { marine: await stormP, daily: await stormDayP },
     trend: await trendP,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
     tides: tides.status === 'fulfilled' ? (() => {
@@ -961,6 +972,96 @@ function arrow(deg) {
   return `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${(deg + 180) % 360}deg)" aria-hidden="true"><path d="M12 2l6 12h-4v8h-4v-8H6z"/></svg>`;
 }
 
+/* ---------------------------------------------------------------------- */
+/* TEMPORALES RECIENTES (pestaña «Mejores horas»)                          */
+/* Ola máxima de cada uno de los 7 días antes del día consultado (Open-Meteo */
+/* Marine, misma celda que el resto), lluvia y rachas. Si hubo temporal     */
+/* (ola de 4 m o más) se estima cuántos días tarda el mar en asentarse y el */
+/* agua en aclarar, y cómo puede afectar al día consultado.                 */
+/* ---------------------------------------------------------------------- */
+const STORM = { temporal: 4, gruesa: 3, lluvia: 30 };
+function stormInfo(q, d) {
+  const m = d.storm?.marine, dl = d.storm?.daily;
+  if (!m?.time?.length) return null;
+  const hoy = madridToday(), days = [];
+  for (let k = 7; k >= 0; k--) {
+    const f = addDays(q.date, -k);
+    const hs = m.time.map((t, i) => (t.startsWith(f) ? m.wave_height?.[i] : null)).filter((v) => v != null);
+    const di = dl?.time ? dl.time.indexOf(f) : -1;
+    days.push({
+      fecha: f, hace: k, prevista: f >= hoy,
+      hsMax: hs.length ? Math.round(Math.max(...hs) * 10) / 10 : null,
+      lluvia: di >= 0 ? dl.precipitation_sum?.[di] ?? null : null,
+      rachas: di >= 0 ? dl.wind_gusts_10m_max?.[di] ?? null : null,
+    });
+  }
+  const antes = days.filter((x) => x.hace >= 1 && x.hsMax != null);
+  if (!antes.length) return null;
+  const dia = days.find((x) => x.hace === 0);
+  const fuerte = antes.filter((x) => x.hsMax >= STORM.temporal), gruesa = antes.filter((x) => x.hsMax >= STORM.gruesa);
+  const lluvia = Math.round(days.filter((x) => x.hace >= 1 && x.hace <= 4).reduce((a, x) => a + (x.lluvia || 0), 0));
+  const maxAntes = Math.max(...antes.map((x) => x.hsMax));
+  const base = { days, dia, lluvia, maxAntes, diaHs: dia?.hsMax ?? null };
+  if (!fuerte.length) {
+    const g = gruesa[gruesa.length - 1];
+    return { ...base, nivel: g ? 'gruesa' : 'no', ultimo: g || null, efecto: g && g.hace <= 2 ? 'leve' : 'ninguno' };
+  }
+  const ultimo = fuerte[fuerte.length - 1];                          // el día de temporal más cercano
+  const pico = fuerte.reduce((a, x) => (x.hsMax > a.hsMax ? x : a));
+  let dias = pico.hsMax >= 8 ? 6 : pico.hsMax >= 6.5 ? 5 : pico.hsMax >= 5 ? 4 : 3;   // días hasta que el mar se asienta y el agua aclara
+  if (lluvia >= STORM.lluvia) dias += 1;                               // los ríos enturbian rías y desembocaduras
+  const quedan = dias - ultimo.hace;
+  const sigue = base.diaHs != null && base.diaHs >= STORM.gruesa;
+  const efecto = quedan >= 2 || sigue ? 'fuerte' : quedan >= 1 ? 'moderado' : quedan >= -2 ? 'ventana' : 'leve';
+  return { ...base, nivel: 'temporal', ultimo, pico, dias, quedan, sigue, efecto };
+}
+/** Lo esencial para guardar en la previsión exportada */
+function stormBrief(s) {
+  if (!s) return null;
+  return { nivel: s.nivel, efecto: s.efecto, olaMaxAntesM: s.maxAntes, olaDiaM: s.diaHs, lluvia4dMm: s.lluvia,
+    ultimo: s.ultimo ? { fecha: s.ultimo.fecha, olaM: s.ultimo.hsMax, diasAntes: s.ultimo.hace } : null,
+    diasParaAsentarse: s.dias ?? null, texto: stormText(s).plain };
+}
+function stormText(s) {
+  const dAntes = (k) => (k === 1 ? 'el día antes' : `${k} días antes`);
+  const fd = (f) => fmtDayLong(f).replace(/,? de \d{4}$/, '');
+  if (s.nivel === 'no') return { title: 'Sin temporales en los 7 días anteriores', body: `Ola máxima en esos días: ${fmtNum(s.maxAntes, 1)} m. El mar no viene removido de días atrás.`, plain: 'Sin temporal en los 7 días anteriores' };
+  if (s.nivel === 'gruesa') {
+    const t = `Mar gruesa ${dAntes(s.ultimo.hace)} (olas de hasta ${fmtNum(s.ultimo.hsMax, 1)} m el ${fd(s.ultimo.fecha)}).`;
+    const b = s.efecto === 'leve' ? ' Puede quedar algo de agua tomada en las playas abiertas; en uno o dos días se limpia.' : ' Ya ha pasado tiempo suficiente: poco efecto previsible.';
+    return { title: 'Mar gruesa en los días anteriores', body: t + b, plain: t + b };
+  }
+  const head = `Temporal fuerte en esta zona: olas de hasta ${fmtNum(s.pico.hsMax, 1)} m el ${fd(s.pico.fecha)}`
+    + (s.ultimo.fecha !== s.pico.fecha ? ` y todavía ${fmtNum(s.ultimo.hsMax, 1)} m el ${fd(s.ultimo.fecha)}` : '')
+    + ` (${dAntes(s.ultimo.hace)} del día consultado).`;
+  const est = `Tras un temporal así, el mar suele tardar unos ${s.dias} días en asentarse y el agua en aclarar${s.lluvia >= STORM.lluvia ? ` (un día más por la lluvia: ${s.lluvia} mm en los últimos días enturbian rías y desembocaduras)` : ''}.`;
+  const efx = {
+    fuerte: `<b>Efecto previsto ese día: fuerte.</b> Lo normal es agua tomada y removida, ova y algas sueltas, resaca y mar de fondo que no termina de bajar${s.sigue ? ` (ese día aún hay olas de ${fmtNum(s.diaHs, 1)} m)` : ''}. En playas y rocas abiertas la pesca suele ser difícil y los peces se apartan. Mejor zonas resguardadas: interior de rías, puertos, ensenadas y desembocaduras con agua más limpia. Pesca a fondo con cebos de mucho olor, y señuelos de colores visibles o con vibración.`,
+    moderado: '<b>Efecto previsto ese día: moderado.</b> El mar está bajando, pero en las playas abiertas el agua puede seguir tomada. Las zonas que antes aclaran (puntas con corriente, rías, playas medianas) pueden ir bien: el fondo removido deja alimento y los depredadores entran a comer cuando el agua empieza a limpiar.',
+    ventana: '<b>Efecto previsto ese día: leve, posible buena ventana.</b> El mar ya se ha asentado y el agua está aclarando. Los días siguientes a un temporal suelen ser buenos: hay alimento removido y los peces vuelven a las orillas. Todavía puede quedar algo de ova en las playas más expuestas.',
+    leve: '<b>Efecto previsto ese día: poco.</b> El temporal ya queda lejos; el mar ha tenido tiempo de asentarse.',
+  }[s.efecto];
+  const plain = `${head} ${est} ${efx.replace(/<[^>]+>/g, '')}`;
+  return { title: 'Temporal fuerte en los días anteriores', head, body: `${est} ${efx}`, plain, red: true };
+}
+function blockTemporal(q, d) {
+  const s = stormInfo(q, d);
+  if (!s) return '';
+  const t = stormText(s), max = Math.max(6, ...s.days.map((x) => x.hsMax || 0));
+  const bars = s.days.map((x) => {
+    const h = x.hsMax == null ? 0 : Math.max(4, Math.round((x.hsMax / max) * 100));
+    const cls = x.hsMax == null ? 'na' : x.hsMax >= STORM.temporal ? 'red' : x.hsMax >= STORM.gruesa ? 'amb' : 'ok';
+    const lab = x.hace === 0 ? 'Día' : new Date(`${x.fecha}T12:00`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', '');
+    return `<div class="sb ${cls}${x.prevista ? ' prev' : ''}${x.hace === 0 ? ' cur' : ''}" title="${esc(x.fecha)}"><span class="v">${x.hsMax == null ? '–' : fmtNum(x.hsMax, 1)}</span><span class="b" style="height:${h}%"></span><span class="l">${esc(lab)}</span></div>`;
+  }).join('');
+  return `<section class="block storm-block">
+    <h2>Temporales recientes</h2>
+    ${t.red ? `<div class="storm-alert" role="alert"><b>⚠ ${esc(t.head)}</b><p>${t.body}</p></div>` : `<p class="storm-${s.nivel}"><b>${esc(t.title)}.</b> ${esc(t.body)}</p>`}
+    <div class="storm-bars" aria-label="Ola máxima de cada día">${bars}</div>
+    <p class="small muted">Ola máxima de cada día (m) en los 7 días antes del día consultado y en ese día${s.days.some((x) => x.prevista) ? '; las barras rayadas son previsión' : ''}. Rojo: 4 m o más (temporal); ámbar: 3 a 4 m (mar gruesa). La estimación es orientativa: las rías y zonas resguardadas se limpian antes que las playas abiertas.</p>
+  </section>`;
+}
+
 /* Pestañas del informe: cada una agrupa bloques del mismo tipo */
 const RES_TABS = [
   { key: 'mapa', name: 'Mapa' },
@@ -1039,6 +1140,7 @@ function render(q, d, fromCache) {
   // y el resto del informe se muestra igualmente.
   // Cada bloque va a una pestaña del informe (RES_TABS)
   const blocks = [
+    ['Temporales recientes', 'horas', () => blockTemporal(q, d)],
     ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
     ['Zona seleccionada', 'mapa', () => blockMap(q, d)],
     ['Resumen del día', 'mapa', () => blockA(q, d)],
@@ -2326,6 +2428,7 @@ async function consult() {
   try {
     data = await fetchAll(q);
     saveCache(q, data);
+    if (typeof autoKeep === 'function') setTimeout(() => autoKeep(q, data), 1500);   // guardada sola en el historial del móvil
   } catch (err) {
     console.error(err);
     const c = loadCache();
@@ -2592,21 +2695,29 @@ function init() {
 /* ---------------------------------------------------------------------- */
 async function handleDeepLink() {
   const h = location.hash.slice(1);
-  if (!h || !/(^|&)(q|prev)=/.test(h)) return;
+  if (!h || !/(^|&)(q|prev|prevlq)=/.test(h)) return;
   const p = new URLSearchParams(h), prev = p.get('prev'), qq = p.get('q'), back = p.get('back');
   history.replaceState(null, '', location.pathname + location.search);
   if (back && /^https?:\/\//.test(back) && new URL(back).origin === location.origin) showBackBar(back);
+  // La copia de la previsión que guarda la jornada de «Lo que hemos pescado» (no depende del historial de este móvil)
+  if (p.get('prevlq')) {
+    let js = null;
+    try { js = JSON.parse(localStorage.getItem('pg.prevOpen') || 'null'); } catch { js = null; }
+    try { localStorage.removeItem('pg.prevOpen'); } catch { /* nada */ }
+    if (js?.consulta && js.datos) { openArchive({ json: js, exportId: js.exportId }); state.returnTo = null; return; }
+  }
   if (prev && typeof histAll === 'function') {
     const rec = (await histAll()).find((x) => x.exportId === prev && !x.deleted);
     if (rec) { openArchive(rec); state.returnTo = null; return; }
-    toast('Esa previsión no está guardada en este móvil: se vuelve a consultar ese día.', 6000);
   }
   if (!qq) return;
   const [lat, lon, date, from, to] = qq.split(',');
   if (![...$('#selDate').options].some((o) => o.value === date)) {
-    toast('Pesca Galicia solo consulta de hoy a dentro de 7 días: ese día ya no se puede consultar.', 7000);
+    toast(prev ? 'Esa previsión no está guardada en este móvil y el día ya pasó: no se puede volver a ver. (Desde la versión 23 de «Lo que hemos pescado» la jornada guarda su propia copia.)'
+      : 'Pesca Galicia solo consulta de hoy a dentro de 7 días: ese día ya no se puede consultar.', 9000);
     return;
   }
+  if (prev) toast('Esa previsión no está guardada en este móvil: se vuelve a consultar ese día.', 6000);
   setPoint(+lat, +lon, true);
   $('#selDate').value = date;
   $('#selFrom').value = String(Math.max(0, Math.min(22, +from || 0)));
@@ -2621,7 +2732,9 @@ async function saveForJornada() {
   if (!r || r.mode === 'archive' || typeof buildExport !== 'function') return;
   try {
     const key = sourceKeyOf(r.q, r.d);
-    if (!(await histAll()).some((x) => x.sourceKey === key && !x.deleted)) {
+    const ex = (await histAll()).find((x) => x.sourceKey === key && !x.deleted);
+    if (ex?.auto) { ex.auto = false; await histPut(ex); updateAnalysisButton(); }
+    if (!ex) {
       const { json, fileName } = buildExport(r.q, r.d, {});
       await histPut({ exportId: json.exportId, exportedAt: json.exportedAt, sourceKey: key, fileName, json, synced: false, driveId: null });
       updateAnalysisButton();

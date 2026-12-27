@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '27',
+  version: '28',
   entornos: ['Mar', 'Puerto', 'Embarcación'],
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
@@ -40,7 +40,9 @@ function parseCapturas(obj) {
   if (!src || !Array.isArray(src.jornadas) || !Array.isArray(src.capturas)) {
     throw new Error('El fichero no es de «Lo que hemos pescado» (faltan jornadas y capturas)');
   }
-  const jornadas = src.jornadas.filter((j) => j && !j.deleted && j.id);
+  // La copia comprimida de la previsión (pgPrev.gz) se queda en «Lo que hemos pescado»: aquí se lee cuando hace falta
+  const jornadas = src.jornadas.filter((j) => j && !j.deleted && j.id)
+    .map((j) => (j.pgPrev?.gz ? { ...j, pgPrev: { ...j.pgPrev, gz: null, conCopia: true } } : j));
   const ids = new Set(jornadas.map((j) => j.id));
   const capturas = src.capturas.filter((c) => c && !c.deleted && ids.has(c.jornadaId));
   return { jornadas, capturas };
@@ -199,7 +201,20 @@ async function exportedFor(j, pos) {
     const recs = (await histAll()).filter((r) => !r.deleted && r.json?.consulta?.fecha === j.fecha && r.json.datos
       && haversineKm(pos.lat, pos.lon, r.json.consulta.lat, r.json.consulta.lon) < CAPTURAS.exportKm);
     recs.sort((a, b) => String(b.json.consulta.descargadoEn).localeCompare(String(a.json.consulta.descargadoEn)));
-    return recs[0]?.json || null;
+    if (recs[0]?.json) return recs[0].json;
+  } catch { /* sigue */ }
+  return lqCopyFor(j);
+}
+/** La copia de la previsión guardada en la jornada de «Lo que hemos pescado» (comprimida) */
+async function lqCopyFor(j) {
+  try {
+    if (!j.pgPrev?.conCopia || typeof DecompressionStream !== 'function') return null;
+    const raw = JSON.parse(localStorage.getItem(LQ_LOCAL) || 'null');
+    const gz = raw?.jornadas?.find((x) => x.id === j.id)?.pgPrev?.gz;
+    if (!gz) return null;
+    const bin = Uint8Array.from(atob(gz), (c) => c.charCodeAt(0));
+    const js = JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    return js?.datos ? js : null;
   } catch { return null; }
 }
 
