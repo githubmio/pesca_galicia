@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '29' };
+const PG_SYNC = { version: '31' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -333,7 +333,7 @@ function loadGis() {
  */
 function getToken(interactive) {
   if (tokenValid()) return Promise.resolve(drive.token);
-  if (!driveConfigured()) return Promise.reject(new SyncError('noconfig', 'Falta el ID de cliente de Google en config.js'));
+  if (!driveConfigured()) return Promise.reject(new SyncError('noconfig', 'Falta el ID de cliente de Google (Ajustes › Google Drive)'));
   if (!navigator.onLine) return Promise.reject(new SyncError('offline'));
   if (!interactive) return Promise.reject(new SyncError('login'));
 
@@ -342,6 +342,7 @@ function getToken(interactive) {
       const client = google.accounts.oauth2.initTokenClient({
         client_id: clientId(),
         scope: DRIVE.scope,
+        hint: (() => { try { return JSON.parse(localStorage.getItem('lqhp.settings') || '{}').email || undefined; } catch { return undefined; } })(),   // la misma cuenta que «Lo que hemos pescado»
         callback: (resp) => {
           if (resp.error) return rej(new SyncError('noconfig', resp.error));
           if (!google.accounts.oauth2.hasGrantedAllScopes(resp, DRIVE.scope)) return rej(new SyncError('noconfig', 'Permiso de Drive no concedido'));

@@ -17,8 +17,8 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '29',
-  entornos: ['Mar', 'Puerto', 'Embarcación'],
+  version: '31',
+  entornos: ['Playa', 'Espigón', 'Rocas', 'Mar', 'Puerto', 'Embarcación'],   // v31: «Mar» se desglosa en Playa, Espigón y Rocas
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
   exportKm: 2,           // previsión exportada válida si está a menos de 2 km
@@ -88,6 +88,23 @@ function importFromFile(file) {
   r.readAsText(file);
 }
 
+/** Explica por qué Drive no deja ver el fichero de «Lo que hemos pescado» desde aquí */
+async function driveWhyNot() {
+  let lq = {};
+  try { lq = JSON.parse(localStorage.getItem('lqhp.settings') || '{}') || {}; } catch { /* nada */ }
+  const g = typeof clientIdParts === 'function' ? clientIdParts() : { id: '' };
+  const lqId = String(lq.clientId || '').trim() || g.id;            // «Lo que hemos pescado» usa el de aquí si el suyo está vacío
+  let me = '';
+  try { me = (await (await driveFetch(`${DRIVE.api}/about?fields=user(emailAddress)`)).json()).user?.emailAddress || ''; } catch { /* nada */ }
+  const end = (s) => `…${String(s).replace('.apps.googleusercontent.com', '').slice(-12)}`;
+  const why = [];
+  if (lqId && g.id && lqId !== g.id) why.push(`Las dos apps usan IDs de cliente distintos (Pesca Galicia ${end(g.id)}, Lo que hemos pescado ${end(lqId)}). Con el permiso que usan, cada ID solo ve los ficheros que creó él. Solución: pon el mismo en las dos, o deja vacío el de «Lo que hemos pescado» (Drive y datos) y usará el de aquí.`);
+  if (me && lq.email && me.toLowerCase() !== String(lq.email).toLowerCase()) why.push(`Aquí estás conectado con ${me} y «Lo que hemos pescado» con ${lq.email}: cada una mira en un Drive distinto. Desconecta Drive en Ajustes y vuelve a conectar con ${lq.email}.`);
+  if (!why.length) why.push(`No hay ningún «lo-que-hemos-pescado.json» creado con este ID${me ? ` en el Drive de ${me}` : ''}. Pasa si «Lo que hemos pescado» lo creó con otro ID de cliente (por ejemplo, antes de cambiarlo) o si todavía no ha guardado nada en Drive. Pulsa «Guardar en Drive ahora» en «Lo que hemos pescado» y prueba otra vez.`);
+  const local = (() => { try { return !!JSON.parse(localStorage.getItem(LQ_LOCAL) || 'null')?.jornadas?.length; } catch { return false; } })();
+  await pgAsk({ title: 'No se ve el fichero de capturas en Drive', text: why.join(' ') + (local ? ' De todos modos no hace falta: las capturas de «Lo que hemos pescado» de este móvil ya se leen solas.' : ' Mientras, puedes usar «Cargar fichero».'), ok: 'Entendido', cancel: 'Cerrar' });
+}
+
 /** Lee lo-que-hemos-pescado.json de Drive. Solo es visible si las dos apps usan el mismo ID de cliente de Google. */
 async function importFromDrive() {
   try {
@@ -95,10 +112,7 @@ async function importFromDrive() {
     const q = encodeURIComponent("name='lo-que-hemos-pescado.json' and trashed=false");
     const list = await (await driveFetch(`${DRIVE.api}/files?q=${q}&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&spaces=drive`)).json();
     const f = list.files?.[0];
-    if (!f) {
-      toast('Drive no deja ver el fichero de capturas desde esta app: las dos tienen que usar el mismo ID de cliente de Google. Usa «Cargar fichero».', 9000);
-      return;
-    }
+    if (!f) { await driveWhyNot(); return; }
     const j = await (await driveFetch(`${DRIVE.api}/files/${f.id}?alt=media`)).json();
     saveImport(parseCapturas(j), 'Google Drive');
   } catch (e) {
@@ -123,10 +137,42 @@ function jornadaPosIndex() {
   }
   return lugarIdx.map;
 }
+/**
+ * v31: «Lo que hemos pescado» guarda el lugar sin «Puerto de», «Playa de»… (el tipo va aparte).
+ * Se pasan a los nombres nuevos las posiciones guardadas aquí con los nombres viejos.
+ */
+const LUG_OLD = {
+  'porto de cariño': ['Cariño', 'Puerto'], 'puerto de cariño': ['Cariño', 'Puerto'], 'puerto de celeiro (viveiro)': ['Celeiro', 'Puerto'], 'puerto de celeiro': ['Celeiro', 'Puerto'],
+  'puerto de ribadeo': ['Ribadeo', 'Puerto'], 'playa de perros cerca de area longa': ['Lóngara', 'Playa'], 'playa area longa (san miguel de reinante)': ['Arealonga', 'Playa'],
+  'rocas cerca playa as pasadas': ['Pasada', 'Playa'], 'portomarin sitio ac, pero debajo del puente': ['Portomarín sitio AC', ''], 'curso insua de seivane': ['Insua de Seivane', ''],
+  'francos cola del embalse': ['Cola', 'Embalse'], 'cola del embalse': ['Cola', 'Embalse'],
+};
+function lugNuevo(k) {
+  if (LUG_OLD[k]) return LUG_OLD[k];
+  let m;
+  if ((m = /^(?:puerto|porto)\s+(?:de|do|da|del)\s+(.+)$/.exec(k))) return [m[1], 'Puerto'];
+  if ((m = /^(?:playa|praia)\s+(?:(?:de\s+la|de|da|do|das|dos|del)\s+)?(.+)$/.exec(k))) return [m[1].replace(/^\((.*)\)$/, '$1'), 'Playa'];
+  if ((m = /^espig[oó]n\s+(?:(?:de|do|da|del)\s+)?(.+)$/.exec(k))) return [m[1], 'Espigón'];
+  return null;
+}
+function migrateLugares() {
+  if (localStorage.getItem('pg.lugaresV') === '31') return;
+  const all = capGet(LS_CAP.lugares, {}), out = {};
+  for (const [k, v] of Object.entries(all)) {
+    const n = lugNuevo(k);
+    if (!n) { out[k] = out[k] || v; continue; }
+    const nk = normTxt(n[0]);
+    if (!out[nk]) out[nk] = { ...v, nombre: n[0] };
+    else out[`${nk}|${n[1]}`] = { ...v, nombre: n[0] };      // mismo nombre con otro tipo (p. ej. Cariño puerto y Cariño playa)
+  }
+  capSet(LS_CAP.lugares, out);
+  localStorage.setItem('pg.lugaresV', '31');
+}
 function lugarPos(j) {
   if (j.lat != null && j.lon != null) return { lat: +j.lat, lon: +j.lon, src: 'jornada' };
   if (!j.lugar) return null;
-  const L = capGet(LS_CAP.lugares, {})[normTxt(j.lugar)];
+  migrateLugares();
+  const LL = capGet(LS_CAP.lugares, {}), L = LL[`${normTxt(j.lugar)}|${j.entorno || ''}`] || LL[normTxt(j.lugar)];
   if (L) return { lat: L.lat, lon: L.lon, src: 'lugar' };
   const s = getSpots().find((x) => normTxt(x.name) === normTxt(j.lugar));
   if (s) return { lat: s.lat, lon: s.lon, src: 'pesquero' };
@@ -661,7 +707,8 @@ function ccDatosHtml(data) {
   }
   return `<section class="block"><h2>Capturas</h2><div class="block-inner">${imp}
     <div class="actions"><label class="btn primary cc-file">Cargar fichero<input id="ccFile" type="file" accept=".json,application/json" hidden></label>
-      <button id="ccDrive" class="btn secondary" type="button">Leer de Google Drive</button></div>
+      ${data?.source === LQ_SRC ? '' : '<button id="ccDrive" class="btn secondary" type="button">Leer de Google Drive</button>'}</div>
+    ${data?.source === LQ_SRC ? '<p class="note">No hace falta leer de Google Drive: «Lo que hemos pescado» está en este móvil y sus capturas se leen solas. «Cargar fichero» sirve para usar una copia de otro móvil.</p>' : ''}
     ${data ? '<button id="ccForget" class="btn link" type="button">Borrar las capturas importadas de este móvil</button>' : ''}
   </div></section>${lugaresHtml}${calcHtml}`;
 }
