@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 31)
+# Pesca Galicia — PWA (versión 32)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -87,6 +87,15 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2o. Pestaña «Alertas», MeteoGalicia primero y «Presión» (versión 32)
+
+- **Alertas** (segunda pestaña, con el número de avisos y su color): para el día consultado y el siguiente.
+  - Avisos oficiales de AEMET para Galicia (vía MeteoAlarm, `alertas.js`), los de la provincia del punto primero y el resto de Galicia plegado. Si no se pueden leer, enlace a AEMET y MeteoGalicia.
+  - Tormentas: ahora mismo en el punto y en 16 puntos alrededor (20 y 40 km, solo si se consulta hoy); previstas en el punto o alrededor (código de tormenta de Open-Meteo y cielo de MeteoGalicia), y ambiente tormentoso (CAPE ≥ 1000 J/kg con chubascos).
+  - Calculadas para pescar: rachas ≥ 70 km/h, viento ≥ 40 km/h, olas ≥ 3 m (amarillo ≥ 4, naranja ≥ 5,5, rojo ≥ 7), mar de fondo largo (≥ 1,5 m y ≥ 14 s), lluvia fuerte, niebla, calor y helada, con horas y fuente.
+- **MeteoGalicia primero**: con clave, viento (velocidad y dirección), temperatura y lluvia del punto y altura, dirección y periodo del oleaje y temperatura del agua salen de MeteoGalicia (`getNumericForecastInfo`) en las horas que da; rachas y presión siguen de Open-Meteo. Bloque «Fuentes de datos» en «Viento y mar» con el origen de cada dato. Si MeteoGalicia falla, todo sale de Open-Meteo sin errores.
+- Barómetro: el título «Lubina: presión» pasa a «Presión».
 
 ## 2n. Tipos de lugar nuevos de «Lo que hemos pescado» (versión 31)
 
@@ -373,14 +382,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="31">` y el texto "Versión de la app: 31 (28 dic 2026)"
+- `index.html`: `<meta name="app-version" content="32">` y el texto "Versión de la app: 32 (28 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v31'`
+- `sw.js`: `VERSION = 'pg-v32'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

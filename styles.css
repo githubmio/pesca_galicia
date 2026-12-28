@@ -700,3 +700,25 @@ button, select, input { font: inherit; color: inherit; }
 .storm-bars .v { font-size: 11px; font-weight: 700; margin-bottom: 2px; }
 .storm-bars .l { font-size: 10px; margin-top: 4px; white-space: nowrap; opacity: .8; }
 .storm-bars .cur .l { font-weight: 800; opacity: 1; }
+
+/* v32: Alertas */
+.tab-badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; font-size: 11px; line-height: 18px; font-weight: 800; text-align: center; background: #4a90c8; color: #fff; vertical-align: 1px; }
+.tab-badge.lv-precaucion { background: #6b7c88; } .tab-badge.lv-amarillo { background: #e0a800; color: #1a1a1a; } .tab-badge.lv-naranja { background: #e8711a; } .tab-badge.lv-rojo { background: #c62828; }
+.alert-block .al-sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; opacity: .75; margin: 16px 0 8px; }
+.alert-block .al-day { font-size: 16px; margin: 14px 0 6px; }
+.al-list { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 8px; }
+.al { border-radius: 12px; padding: 10px 12px; border: 1px solid rgba(0,0,0,.08); border-left: 6px solid #4a90c8; background: rgba(74,144,200,.07); }
+.al p { margin: 6px 0 0; line-height: 1.45; } .al .al-c { font-style: italic; opacity: .85; }
+.al-h { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.al-ic { font-size: 18px; }
+.al-lv { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; border-radius: 6px; padding: 1px 6px; background: #4a90c8; color: #fff; }
+.al-t { font-size: 12px; opacity: .75; margin-top: 3px; }
+.al-precaucion { border-left-color: #6b7c88; background: rgba(107,124,136,.08); } .al-precaucion .al-lv { background: #6b7c88; }
+.al-amarillo { border-left-color: #e0a800; background: rgba(224,168,0,.10); } .al-amarillo .al-lv { background: #e0a800; color: #1a1a1a; }
+.al-naranja { border-left-color: #e8711a; background: rgba(232,113,26,.10); } .al-naranja .al-lv { background: #e8711a; }
+.al-rojo { border-left-color: #c62828; background: rgba(198,40,40,.10); } .al-rojo .al-lv { background: #c62828; } .al-rojo b { color: #b71c1c; }
+.al-ok { color: #1f7a4d; font-weight: 600; margin: 4px 0 8px; }
+.al-more summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+.src-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 14px; }
+.src-list li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed rgba(0,0,0,.12); padding: 4px 0; font-size: 14px; }
+.src-list .src-mg { color: #1f7a4d; }

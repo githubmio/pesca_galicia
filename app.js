@@ -54,7 +54,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '31';
+const APP_VERSION = '32';
 const APP_DATE = '28 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
@@ -596,6 +596,75 @@ async function fetchMGForecast(lat, lon, date, s) {
 }
 
 /**
+ * MeteoGalicia (API v5, /getNumericForecastInfo): variables por horas entre dos días.
+ * Devuelve { nombre: [{ t (ms naive), v, dir }] }. El viento se pasa a km/h y la temperatura a °C.
+ */
+async function fetchMGVars(lat, lon, start, end, variables, s) {
+  const url = `${s.base}/getNumericForecastInfo?` + qs({
+    coords: `${lon},${lat}`, variables,
+    startTime: `${start}T00:00:00`, endTime: `${end}T23:59:59`,
+    lang: 'es', tz: CONFIG.tz, format: 'application/json', API_KEY: s.key,
+  });
+  const j = await mgFetch(url);
+  const out = {};
+  for (const day of j.features?.[0]?.properties?.days || []) {
+    for (const v of day.variables || []) {
+      const u = String(v.moduleUnits || v.units || '').toLowerCase();
+      const k = /m ?s-?1|m\/s/.test(u) ? 3.6 : /kt|knot|nudo/.test(u) ? 1.852 : 1;
+      (out[v.name] ||= []).push(...(v.values || []).map((x) => {
+        let val = x.moduleValue ?? x.value;
+        val = val == null || val === '' ? null : (isNaN(Number(val)) ? val : Number(val));
+        if (typeof val === 'number') {
+          if (v.name === 'wind') val *= k;
+          if (v.name === 'temperature' && /k/.test(u) && !/deg|°|c/.test(u)) val -= 273.15;
+        }
+        return { t: toNaive(parseMGTime(x.timeInstant)), v: val, dir: x.directionValue != null ? Number(x.directionValue) : null };
+      }).filter((x) => !isNaN(x.t)));
+    }
+  }
+  return out;
+}
+
+/**
+ * MeteoGalicia por delante de Open-Meteo: en las horas en que MeteoGalicia da dato,
+ * sustituye viento (velocidad y dirección), temperatura y lluvia de la previsión,
+ * y altura, dirección y periodo del oleaje y temperatura del agua.
+ * Las rachas y la presión siguen siendo de Open-Meteo (MeteoGalicia no las da aquí).
+ */
+function applyMG(fc, marine, atm, sea) {
+  const src = { viento: 'Open-Meteo', temperatura: 'Open-Meteo', lluvia: 'Open-Meteo', oleaje: 'Open-Meteo', aguaMar: 'Open-Meteo', rachas: 'Open-Meteo', presion: 'Open-Meteo' };
+  const idx = (times) => new Map((times || []).map((t, i) => [String(t).slice(0, 13), i]));
+  const hk = (ms) => new Date(ms).toISOString().slice(0, 13);
+  const put = (H, I, list, key, f = (x) => x.v) => {
+    let n = 0;
+    (list || []).forEach((x) => { const i = I.get(hk(x.t)), v = f(x); if (i != null && v != null && typeof v === 'number' && !isNaN(v) && H[key]) { H[key][i] = v; n++; } });
+    return n;
+  };
+  const fh = fc?.hourly;
+  if (fh && atm) {
+    const I = idx(fh.time);
+    if (put(fh, I, atm.wind, 'wind_speed_10m')) {
+      put(fh, I, atm.wind, 'wind_direction_10m', (x) => x.dir);
+      src.viento = 'MeteoGalicia';
+      (fh.wind_gusts_10m || []).forEach((g, i) => { if (g != null && fh.wind_speed_10m[i] != null && g < fh.wind_speed_10m[i]) fh.wind_gusts_10m[i] = fh.wind_speed_10m[i]; });
+    }
+    if (put(fh, I, atm.temperature, 'temperature_2m')) src.temperatura = 'MeteoGalicia';
+    if (put(fh, I, atm.precipitation_amount, 'precipitation')) src.lluvia = 'MeteoGalicia';
+  }
+  const mh = marine?.hourly;
+  if (mh && sea) {
+    const I = idx(mh.time);
+    if (put(mh, I, sea.significative_wave_height, 'wave_height')) {
+      put(mh, I, sea.mean_wave_direction, 'wave_direction');
+      put(mh, I, sea.relative_peak_period, 'wave_period');
+      src.oleaje = 'MeteoGalicia';
+    }
+    if (put(mh, I, sea.sea_water_temperature, 'sea_surface_temperature')) src.aguaMar = 'MeteoGalicia';
+  }
+  return src;
+}
+
+/**
  * MeteoGalicia (API v5, /getTidesInfo): pleamares y bajamares del puerto de
  * MeteoGalicia más cercano al punto (15 puertos gallegos). Solo admite fechas
  * desde hoy (error 213 si se pide el día anterior) y tiene en cuenta solo el día.
@@ -786,6 +855,14 @@ async function fetchAll(q) {
     timezone: CONFIG.tz, start_date: addDays(q.date, -7), end_date: q.date,
   })).then((j) => j.daily || null).catch(() => null);
 
+  // Alertas del día consultado y el siguiente (alertas.js)
+  const alertP = typeof fetchAlertData === 'function'
+    ? fetchAlertData(q, marineP.catch(() => null), s).catch((e) => { console.warn('[Pesca Galicia] Alertas:', e); return null; })
+    : Promise.resolve(null);
+  // MeteoGalicia por delante: viento, temperatura y lluvia en el punto; oleaje en la celda de mar
+  const mgAtmP = useMG ? fetchMGVars(q.lat, q.lon, q.date, q.date, 'wind,temperature,precipitation_amount', s).catch((e) => { console.warn('[Pesca Galicia] MeteoGalicia viento:', e); return null; }) : Promise.resolve(null);
+  const mgSeaP = useMG ? marineP.then((m) => fetchMGVars(m.cell.lat, m.cell.lon, q.date, q.date, 'significative_wave_height,mean_wave_direction,relative_peak_period,sea_water_temperature', s)).catch((e) => { console.warn('[Pesca Galicia] MeteoGalicia oleaje:', e); return null; }) : Promise.resolve(null);
+
   // Tendencias de los próximos 7 días (desde hoy, no desde el día elegido)
   const trendP = fetchTrend(q, marineP, port, s).catch((e) => { console.warn('[Pesca Galicia] Tendencias:', e); return null; });
 
@@ -800,6 +877,8 @@ async function fetchAll(q) {
   const activity = await activityP;
 
   if (fc.status === 'rejected') throw fc.reason;  // sin previsión no hay consulta útil
+  const fuentes = applyMG(fc.value, marine.status === 'fulfilled' ? marine.value : null, await mgAtmP, await mgSeaP);
+  fuentes.mareas = tides.status === 'fulfilled' ? (tides.value.source || 'Open-Meteo') : '–';
 
   const warnings = [];
   if (useMG && mgFc.status === 'rejected') warnings.push(`Resumen de MeteoGalicia no disponible: ${mgFc.reason.message}. Se usa Open-Meteo.`);
@@ -818,6 +897,8 @@ async function fetchAll(q) {
     prevWaves: await prevWavesP,
     storm: { marine: await stormP, daily: await stormDayP },
     trend: await trendP,
+    alertas: await alertP,
+    fuentes,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
     tides: tides.status === 'fulfilled' ? (() => {
       const t = addCoefficients(tides.value, port.springRange);
@@ -1072,9 +1153,22 @@ function blockTemporal(q, d) {
   </section>`;
 }
 
+/** De dónde sale cada dato (MeteoGalicia primero cuando hay clave) */
+function blockFuentes(d) {
+  const f = d.fuentes;
+  if (!f) return '';
+  const row = (k, v) => `<li><span>${k}</span><b class="${/MeteoGalicia/.test(v) ? 'src-mg' : ''}">${esc(v)}</b></li>`;
+  const mg = Object.values(f).some((v) => /MeteoGalicia/.test(v));
+  return `<section class="block src-block"><h2>Fuentes de datos</h2>
+    <ul class="src-list">${row('Viento', f.viento)}${row('Rachas', f.rachas)}${row('Temperatura', f.temperatura)}${row('Lluvia', f.lluvia)}${row('Oleaje', f.oleaje)}${row('Temperatura del agua', f.aguaMar)}${row('Presión', f.presion)}${row('Mareas', f.mareas)}</ul>
+    <p class="note">${mg ? 'MeteoGalicia va primero en todo lo que da para este punto y día; el resto sale de Open-Meteo.' : getSettings().key ? 'MeteoGalicia no dio datos para este punto o día (da previsión de unos 4 días); se usa Open-Meteo.' : 'Sin clave de MeteoGalicia en este móvil: todo sale de Open-Meteo. Ponla en Ajustes para usar MeteoGalicia primero.'}</p>
+  </section>`;
+}
+
 /* Pestañas del informe: cada una agrupa bloques del mismo tipo */
 const RES_TABS = [
   { key: 'mapa', name: 'Mapa' },
+  { key: 'alertas', name: 'Alertas' },
   { key: 'mar', name: 'Viento y mar' },
   { key: 'barometro', name: 'Barómetro' },
   { key: 'mareas', name: 'Mareas y luna' },
@@ -1087,7 +1181,9 @@ const RES_TABS = [
 function renderResTabs() {
   const nav = $('#resTabs');
   if (!nav) return;
-  nav.innerHTML = RES_TABS.map((t) => `<button type="button" role="tab" id="tab-${t.key}" class="res-tab" data-tab="${t.key}" aria-controls="panel-${t.key}">${esc(t.name)}</button>`).join('');
+  const al = state.alertSum;
+  const badge = (t) => (t.key === 'alertas' && al?.n ? ` <span class="tab-badge lv-${al.max}" aria-label="${al.n} avisos">${al.n}</span>` : '');
+  nav.innerHTML = RES_TABS.map((t) => `<button type="button" role="tab" id="tab-${t.key}" class="res-tab" data-tab="${t.key}" aria-controls="panel-${t.key}">${esc(t.name)}${badge(t)}</button>`).join('');
 }
 
 /** Muestra una pestaña del informe y oculta las demás */
@@ -1150,11 +1246,13 @@ function render(q, d, fromCache) {
   // y el resto del informe se muestra igualmente.
   // Cada bloque va a una pestaña del informe (RES_TABS)
   const blocks = [
+    ['Alertas', 'alertas', () => (typeof blockAlertas === 'function' ? blockAlertas(q, d) : '')],
+    ['Fuentes de datos', 'mar', () => blockFuentes(d)],
     ['Temporales recientes', 'horas', () => blockTemporal(q, d)],
     ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
     ['Zona seleccionada', 'mapa', () => blockMap(q, d)],
     ['Resumen del día', 'mapa', () => blockA(q, d)],
-    ['Lubina: presión', 'barometro', () => blockLubina(q, d, 'presion')],
+    ['Presión', 'barometro', () => blockLubina(q, d, 'presion')],
     ['Isobaras', 'barometro', () => blockIsobars(q, d)],
     ['Viento y oleaje', 'mar', () => blockB(q, d)],
     ['Mar de fondo', 'mar', () => blockSwell(q, d)],
@@ -1167,6 +1265,7 @@ function render(q, d, fromCache) {
   body.innerHTML = RES_TABS.map((t) => `<div class="tab-panel" id="panel-${t.key}" role="tabpanel" aria-labelledby="tab-${t.key}" data-tab="${t.key}">
       ${blocks.filter((b) => b[1] === t.key).map(([name, , fn]) => safeBlock(name, fn)).join('')}
     </div>`).join('');
+  try { state.alertSum = typeof alertasResumen === 'function' ? alertasResumen(q, d) : null; } catch (e) { state.alertSum = null; }
   renderResTabs();
   // Los mapas se crean con todas las pestañas visibles (Leaflet necesita su tamaño) y después se ocultan
   [['zona', initMiniMap], ['batimetría', initBathy], ['isobaras', initIsobars]].forEach(([name, fn]) => {
@@ -1538,7 +1637,7 @@ function blockLubina(q, d, part = 'all') {
       ${verdict('Ola máx.', wMax != null ? `${fmtNum(wMax, 1)} m` : '–', W, wExtra)}`;
   const presionHtml = pressureHtml;
   const adviceHtml = part === 'consejos' ? lubinaAdviceHtml(q, d) : '';
-  const title = part === 'consejos' ? 'Lubina: dónde, cuándo y cómo' : part === 'mar' ? 'Lubina: agua y ola' : part === 'presion' ? 'Lubina: presión' : 'Lubina';
+  const title = part === 'consejos' ? 'Lubina: dónde, cuándo y cómo' : part === 'mar' ? 'Lubina: agua y ola' : part === 'presion' ? 'Presión' : 'Lubina';
   return `
   <section class="block">
     <h2>${title} <span class="src">Orientativo</span></h2>
