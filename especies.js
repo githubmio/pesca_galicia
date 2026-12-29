@@ -1,6 +1,6 @@
 /* =========================================================
    Pesca Galicia — especies.js
-   Lubina, sargo y dorada: calendario, zonas de Galicia, valoración
+   Lubina, sargo, dorada y cefalópodos (calamar, choco y pulpo): calendario, zonas de Galicia, valoración
    del día y consejos según las condiciones de tu horario.
    Basado en la «Guía completa de pesca en el mar en Galicia: lubina,
    sargo y dorada». Todo es orientativo: tendencias de pesca, no
@@ -10,24 +10,34 @@
 'use strict';
 
 const ESPECIES = {
-  version: '33',
+  version: '35',
 
-  ART: { lubina: 'la lubina', sargo: 'el sargo', dorada: 'la dorada' },
+  ART: { lubina: 'la lubina', sargo: 'el sargo', dorada: 'la dorada', calamar: 'el calamar', choco: 'el choco', pulpo: 'el pulpo' },
+  /** Cefalópodos: se ven juntos en la subpestaña «Cefalópodos» */
+  CEF: ['calamar', 'choco', 'pulpo'],
   LIST: [
     { key: 'lubina', name: 'Lubina', alt: 'Robaliza' },
     { key: 'sargo', name: 'Sargo', alt: 'Sargo común' },
     { key: 'dorada', name: 'Dorada', alt: 'Dourada' },
+    { key: 'calamar', name: 'Calamar', alt: 'Lura', grupo: 'cef' },
+    { key: 'choco', name: 'Choco', alt: 'Sepia', grupo: 'cef' },
+    { key: 'pulpo', name: 'Pulpo', alt: 'Polbo', grupo: 'cef' },
   ],
 
   /* ------------------------------------------------------
      Zonas de Galicia (aproximadas, por coordenadas)
      ------------------------------------------------------ */
   ZONAS: {
-    baixas: { name: 'Rías Baixas', lubina: 'Muy interesante', sargo: 'Muy interesante', dorada: 'Especialmente interesante en zonas resguardadas' },
-    morte: { name: 'Costa da Morte', lubina: 'Excelente potencial', sargo: 'Excelente potencial', dorada: 'Más irregular' },
-    artabro: { name: 'Golfo Ártabro', lubina: 'Muy interesante', sargo: 'Muy interesante', dorada: 'Interesante en playas y fondos mixtos' },
-    altas: { name: 'Rías Altas', lubina: 'Muy interesante', sargo: 'Excelente potencial', dorada: 'Más localizada' },
-    lugo: { name: 'Costa de Lugo', lubina: 'Interesante', sargo: 'Muy interesante', dorada: 'Más irregular' },
+    baixas: { name: 'Rías Baixas', lubina: 'Muy interesante', sargo: 'Muy interesante', dorada: 'Especialmente interesante en zonas resguardadas',
+      calamar: 'Muy interesante en puertos y bocas de ría', choco: 'Excelente en el interior de las rías', pulpo: 'Muy interesante en puertos y escolleras' },
+    morte: { name: 'Costa da Morte', lubina: 'Excelente potencial', sargo: 'Excelente potencial', dorada: 'Más irregular',
+      calamar: 'Interesante en puertos resguardados', choco: 'Más localizado, en el fondo de las rías', pulpo: 'Muy interesante en fondos de roca' },
+    artabro: { name: 'Golfo Ártabro', lubina: 'Muy interesante', sargo: 'Muy interesante', dorada: 'Interesante en playas y fondos mixtos',
+      calamar: 'Muy interesante en puertos y diques', choco: 'Interesante en las rías de Ares, Betanzos y Ferrol', pulpo: 'Interesante en diques y escolleras' },
+    altas: { name: 'Rías Altas', lubina: 'Muy interesante', sargo: 'Excelente potencial', dorada: 'Más localizada',
+      calamar: 'Interesante en puertos', choco: 'Interesante en el interior de las rías', pulpo: 'Interesante en roca y puertos' },
+    lugo: { name: 'Costa de Lugo', lubina: 'Interesante', sargo: 'Muy interesante', dorada: 'Más irregular',
+      calamar: 'Interesante en puertos con luz', choco: 'Más localizado: rías de Viveiro, Foz y Ribadeo', pulpo: 'Interesante en puertos y escolleras' },
   },
   /** Zona de la costa gallega para unas coordenadas (null fuera de Galicia) */
   zona(lat, lon) {
@@ -45,6 +55,9 @@ const ESPECIES = {
     lubina: 'bajos rocosos de Oia, Cabo Silleiro, Baroña y distintos sectores de la Costa da Morte',
     sargo: 'pedreros de Bergantiños, la Costa da Morte y las zonas rocosas de las Rías Baixas',
     dorada: 'playas arenosas y zonas de ría del sur de Galicia, con fondos mixtos y desembocaduras',
+    calamar: 'puertos, diques y espigones con luces que caen al agua, y bocas de ría con corriente y agua limpia',
+    choco: 'fondos de arena y fango, transiciones de arena a roca, zonas con algas, canales y entradas de ría, puertos y alrededores de las bateas',
+    pulpo: 'fondos rocosos naturales con grietas, agujeros y bloques, escolleras y fondos mixtos de arena y roca',
   },
 
   /* ------------------------------------------------------
@@ -94,6 +107,48 @@ const ESPECIES = {
       [5, 'Posibilidad de ejemplares grandes'],
       [3, 'Sigue siendo interesante si el agua conserva temperatura'],
       [1.5, 'Menos regular en la costa abierta gallega'],
+    ],
+    calamar: [
+      [4, 'Pueden seguir siendo buenos; plena época de reproducción cerca de la costa'],
+      [4, 'Pueden seguir siendo buenos; plena época de reproducción cerca de la costa'],
+      [3, 'Sigue la reproducción: todavía interesante'],
+      [2.5, 'Final de la época fuerte, pero no lo descartes'],
+      [2, 'Menos habitual desde costa, pero no lo descartes'],
+      [2, 'Menos habitual desde costa, pero no lo descartes'],
+      [2, 'Menos habitual desde costa, pero no lo descartes'],
+      [2, 'Menos habitual desde costa, pero no lo descartes'],
+      [2.5, 'Empiezan a verse calamares en puertos y bocanas'],
+      [4, 'Empieza una época interesante'],
+      [5, 'Buen mes para probar'],
+      [5, 'Buen mes para probar; empieza la reproducción intensa'],
+    ],
+    choco: [
+      [3, 'Ya hay actividad reproductora: no descartes su presencia'],
+      [3, 'Ya hay actividad reproductora: no descartes su presencia'],
+      [5, 'Periodo muy interesante: se acerca a las zonas de puesta'],
+      [5, 'Periodo muy interesante: se acerca a las zonas de puesta'],
+      [5, 'Todavía con actividad reproductora'],
+      [3, 'Todavía puede haber actividad reproductora'],
+      [2, 'Menos buscado, pero no desaparece'],
+      [2, 'Menos buscado, pero no desaparece'],
+      [2, 'Menos buscado, pero no desaparece'],
+      [2, 'Menos buscado, pero no desaparece'],
+      [2, 'Menos buscado, pero no desaparece'],
+      [3, 'Empieza la reproducción en Galicia: no lo descartes'],
+    ],
+    pulpo: [
+      [3, 'Se puede buscar; actividad según la temperatura y el alimento'],
+      [3, 'Se puede buscar; actividad según la temperatura y el alimento'],
+      [3, 'Se puede buscar; actividad según la temperatura y el alimento'],
+      [3, 'Se puede buscar; antes de la veda de primavera'],
+      [1, 'Veda del pulpo (en 2026, del 1 de mayo al 1 de julio, también para la pesca recreativa)'],
+      [1, 'Veda del pulpo (en 2026, del 1 de mayo al 1 de julio, también para la pesca recreativa)'],
+      [4, 'Buen periodo al terminar la veda'],
+      [4, 'Buen periodo con el agua templada'],
+      [4, 'Buen periodo con el agua templada'],
+      [4, 'Buen periodo en roca y escolleras'],
+      [3, 'Se puede buscar; más irregular con los temporales'],
+      [3, 'Se puede buscar; actividad según la temperatura y el alimento'],
     ],
   },
   /** { r, label, txt } del mes (1–12) */
@@ -167,6 +222,7 @@ const ESPECIES = {
    * Devuelve { score, level: 'good'|'fair'|'bad', label, pros:[], cons:[] }
    */
   evaluate(sp, c) {
+    if (this.CEF.includes(sp)) return this.evaluateCef(sp, c);
     const W = this.W, pros = [], cons = [];
     const add = (pts, ok, txt) => { (ok ? pros : cons).push(txt); return pts; };
     let s = 0;
@@ -277,6 +333,9 @@ const ESPECIES = {
     if (w != null && w >= 0.5 && w < 2 && pocaLuz) out.push('<b>Mar con espuma, oleaje moderado y poca luz:</b> primera opción, <b>lubina</b> a spinning con minnow o vinilo; segunda, <b>sargo</b> a boya o al tiento entre la espuma.');
     if (w != null && w >= 0.5 && w < 1.5 && sube) out.push('<b>Mar ligeramente movida y marea subiendo:</b> en fondo de roca, <b>sargo</b> a boya con mejillón, langostino o gamba.');
     if (w != null && w < 0.8 && this.clarity(c) !== 'turbia' && (c.sst == null || c.sst >= 15)) out.push('<b>Mar tranquila y agua clara:</b> primera opción, <b>dorada</b> a surfcasting con cangrejo, navaja o tita.');
+    const osc = luz.some((x) => x === 'atardecer' || x === 'noche' || x === 'madrugada');
+    if (w != null && w < 1 && this.clarity(c) !== 'turbia' && osc && this.mes('calamar', c.month).r >= 3) out.push('<b>Mar en calma, agua limpia y poca luz:</b> <b>calamar</b> a eging en puertos y espigones con luces sobre el agua, en las horas de corriente.');
+    if (w != null && w < 1 && this.clarity(c) !== 'turbia' && this.mes('choco', c.month).r >= 3) out.push('<b>Agua tranquila y limpia en época de puesta:</b> <b>choco</b> a eging cerca del fondo en arena, algas y canales de la ría.');
     return out;
   },
 
@@ -285,6 +344,7 @@ const ESPECIES = {
      Para la lubina solo añade lo de la guía a LUBINA.advice.
      ------------------------------------------------------ */
   advice(sp, c) {
+    if (this.CEF.includes(sp)) return this.adviceCef(sp, c);
     const donde = [], cuando = [], como = [];
     const w = c.wMax, sc = this.seaClass(w), z = c.zona, cl = this.clarity(c), post = this.postTemporal(c);
     const v = c.wind?.v, on = c.wind?.rel === 'on', off = c.wind?.rel === 'off';
@@ -400,18 +460,60 @@ const ESPECIES = {
       jornada: ['Septiembre u octubre, al atardecer y primeras horas de noche.', 'Playa arenosa con canales y fondo mixto.', 'Mar relativamente tranquila, agua clara y marea subiendo.', 'Surfcasting con cangrejo, navaja y tita.'],
       talla: 19,
     },
+    calamar: {
+      tipo: 'Cefalópodo depredador (lura en gallego)',
+      come: 'peces pequeños (pescadilla, jurel, sardina) y camarones',
+      fondo: 'agua libre sobre arena y roca, en puertos, diques y bocas de ría',
+      tecnica: 'eging (jibionera) y potera con pez bajo boya, según la normativa',
+      clave: 'Caza en buena parte a la vista: el agua limpia le favorece y las luces del puerto concentran sus presas.',
+      tallaTxt: 'Sin talla mínima general; cuenta en el límite de kilos',
+      cond: ['Agua limpia: favorable (caza en buena parte a la vista), aunque no imprescindible.', 'Mar en calma o con poco movimiento: facilita mucho la pesca. La mar de fondo complica presentar la jibionera y pescar con seguridad, aunque el calamar no desaparezca.', 'Corriente activa (marea entrante o saliente): muchas veces más importante que la hora exacta de la pleamar.', 'Luces del puerto: concentran pequeños peces y organismos de los que se alimenta.', 'La luna no es un criterio principal: importan más las presas, la luz disponible y la corriente.', 'Viento flojo o moderado, que deje controlar la jibionera y notar la picada.', 'Lluvia fuerte: puede perjudicar en rías y desembocaduras (agua dulce, sedimentos), no en toda la costa.', 'Temperatura del agua: cambia mucho su presencia y actividad; referencia 12–18 °C.'],
+      marea: ['Horas de corriente activa, tanto entrante como saliente.', 'Los repuntes (pleamar y bajamar) no son imprescindibles: suelen tener menos movimiento de agua.', 'Con mucha corriente (coeficiente muy alto), busca zonas resguardadas del puerto.'],
+      equipo: [['Caña', '2,40–2,70 m de eging, acción ligera'], ['Carrete', '2500–3000'], ['Línea', 'trenzado PE 0,6–0,8 con bajo de fluorocarbono 0,20–0,25 mm'], ['Jibionera', 'talla 2,5–3,5, según el tamaño del calamar y la profundidad'], ['Colores', 'naturales y visibles de día; luminosos o UV cuando la luz lo justifique'], ['Recogida', 'tirones y pausas: muchas picadas llegan mientras la jibionera baja'], ['Potera', 'válida si se adapta al método y a la normativa'], ['Salabre o gancho', 'tiene la carne blanda y se suelta al sacarlo']],
+      momentos: 'Atardecer y noche, mejor con luces y corriente; de octubre a febrero como referencia práctica (sobre todo noviembre y diciembre), sin descartar primavera y verano.',
+      jornada: ['Noviembre, del atardecer a 3 h de noche.', 'Cabeza de espigón o bocana de puerto con luces sobre el agua.', 'Mar en calma, agua limpia y marea con corriente (entrante o saliente).', 'Eging: lanzar, dejar bajar contando, 2–3 tirones y pausa; atento a la bajada.'],
+    },
+    choco: {
+      tipo: 'Cefalópodo de fondo (sepia)',
+      come: 'camarones, cangrejos pequeños y peces de fondo',
+      fondo: 'arena y fango, transiciones de arena a roca, zonas con algas, canales y entradas de ría',
+      tecnica: 'eging cerca del fondo',
+      clave: 'Caza pegado al fondo y en buena parte a la vista; en Galicia se reproduce desde el invierno hasta junio y se acerca a la costa para la puesta.',
+      tallaTxt: 'Sin talla mínima general; cuenta en el límite de kilos',
+      cond: ['Agua limpia: favorable; el agua turbia le resta eficacia a la jibionera.', 'Mar tranquila: facilita la pesca; la mar de fondo complica presentar el señuelo.', 'Viento flojo o moderado, para trabajar cerca del fondo.', 'Lluvia fuerte: puede perjudicar en rías y desembocaduras, no en toda la costa.', 'Temperatura del agua: influye en cuándo se acerca a la costa.', 'Pesca también de día, sobre todo con el agua relativamente clara. La profundidad de 1–6 m es solo un punto de partida desde costa, no un límite.'],
+      marea: ['Preferencia por la marea entrante, sin descartar la vaciante.', 'Cuenta más que haya corriente que te deje trabajar el fondo que la hora exacta de la pleamar.'],
+      equipo: [['Caña', '2,40–2,70 m de eging'], ['Línea', 'trenzado PE 0,6–0,8 con bajo de fluorocarbono 0,22–0,28 mm'], ['Jibionera', 'talla 2,5–3,0, para trabajar cerca del fondo'], ['Recogida', 'pequeños tirones sin brusquedad, dejar que vuelva a bajar y probar distintas velocidades'], ['Ojo', 'no la arrastres todo el rato por el fondo, que se engancha'], ['Colores', 'naturales con agua clara; naranja o rosa con agua tomada']],
+      momentos: 'Amanecer, atardecer y también de día con agua clara; de diciembre a junio, sobre todo de marzo a mayo.',
+      jornada: ['Marzo o abril, al amanecer o a media mañana con agua clara.', 'Fondo de arena con algas o una transición a roca cerca de un canal de la ría.', 'Mar en calma y marea entrante.', 'Eging cerca del fondo: tirones cortos, dejar bajar y cambiar de velocidad.'],
+    },
+    pulpo: {
+      tipo: 'Cefalópodo de roca (polbo)',
+      come: 'cangrejos, nécoras, mejillones y peces pequeños',
+      fondo: 'roca natural con grietas, agujeros y bloques, escolleras y fondos mixtos de arena y roca',
+      tecnica: 'pulpera desde costa (otros métodos, como desde embarcación, piden otra presentación)',
+      clave: 'Vive en grietas y huecos de la roca y caza cangrejos; busca más por el tacto que el calamar y el choco.',
+      tallaTxt: '1 kg de peso; respeta la veda (en 2026, del 1 de mayo al 1 de julio)',
+      cond: ['Mar tranquila o con poco movimiento: facilita mantener la pulpera en el fondo.', 'Agua turbia: le afecta menos que al calamar y al choco, aunque no le beneficia.', 'Temperatura: más activo con el agua templada, pero también come y se captura con agua más fría (15 °C es solo una referencia).', 'Zonas con muchos cangrejos y otros crustáceos.', 'Lluvia fuerte: puede perjudicar en rías y desembocaduras.', 'Viento flojo o moderado para notar el peso cuando se agarra.'],
+      marea: ['Entrante o vaciante: lo importante es que la corriente te deje trabajar cómodamente la pulpera.', 'Con mucha corriente, busca zonas más resguardadas.'],
+      equipo: [['Caña', 'robusta, de 2,10–2,70 m'], ['Línea', 'trenzado de 0,20–0,30 mm o nylon de 0,40 mm o más'], ['Pulpera', 'con plomo y garfios; mejor con un cangrejo o pescado atado'], ['Recogida', 'arrastre lento a pequeños golpes sin despegarla del fondo'], ['Al notar peso', 'espera unos segundos y tira continuo sin dar tregua para que no se agarre a la piedra'], ['Talla', 'devuelve los de menos de 1 kg']],
+      momentos: 'Horas de luz y atardecer con corriente cómoda; fuera de la veda, de julio a abril (mejor de julio a octubre).',
+      jornada: ['Septiembre u octubre, por la mañana o al atardecer.', 'Fondo rocoso natural con grietas y bloques, o una escollera.', 'Mar en calma y corriente que deje trabajar la pulpera.', 'Pulpera con cangrejo atado, arrastrada despacio por el fondo.'],
+    },
   },
-  /** Comparativa de la guía (apartado 5) */
+  /** Comparativa de la guía (apartado 5), con los cefalópodos añadidos */
+  //               lubina       sargo                  dorada      calamar              choco          pulpo
   COMPARA: [
-    ['Mar movida', 'Excelente', 'Excelente', 'Regular'],
-    ['Mar tranquila', 'Buena', 'Regular', 'Muy buena'],
-    ['Agua clara', 'Buena', 'Buena, pero recelosa', 'Excelente'],
-    ['Agua muy turbia', 'Variable', 'Buena en espuma', 'Mala'],
-    ['Viento flojo', 'Bueno', 'Bueno', 'Excelente'],
-    ['Amanecer', 'Excelente', 'Muy bueno', 'Bueno'],
-    ['Mediodía', 'Variable', 'Bueno', 'Bueno'],
-    ['Atardecer', 'Excelente', 'Muy bueno', 'Muy bueno'],
-    ['Noche', 'Muy buena', 'Buena', 'Muy buena'],
+    ['Mar movida', 'Excelente', 'Excelente', 'Regular', 'Difícil de pescar', 'Difícil de pescar', 'Difícil de pescar'],
+    ['Mar tranquila', 'Buena', 'Regular', 'Muy buena', 'Muy buena', 'Muy buena', 'Muy buena'],
+    ['Agua clara', 'Buena', 'Buena, pero recelosa', 'Excelente', 'Muy buena', 'Muy buena', 'Buena'],
+    ['Agua muy turbia', 'Variable', 'Buena en espuma', 'Mala', 'Mala', 'Mala', 'Regular'],
+    ['Lluvia fuerte en ría o desembocadura', 'Buena en desembocaduras', 'Regular', 'Mala', 'Regular o mala', 'Regular o mala', 'Regular o mala'],
+    ['Corriente activa', 'Buena', 'Buena', 'Buena', 'Muy buena', 'Buena', 'Buena si deja trabajar la pulpera'],
+    ['Viento flojo', 'Bueno', 'Bueno', 'Excelente', 'Muy bueno', 'Muy bueno', 'Bueno'],
+    ['Amanecer', 'Excelente', 'Muy bueno', 'Bueno', 'Muy bueno', 'Muy bueno', 'Bueno'],
+    ['Mediodía', 'Variable', 'Bueno', 'Bueno', 'Regular', 'Bueno con agua clara', 'Bueno'],
+    ['Atardecer', 'Excelente', 'Muy bueno', 'Muy bueno', 'Excelente', 'Muy bueno', 'Bueno'],
+    ['Noche', 'Muy buena', 'Buena', 'Muy buena', 'Excelente con luces', 'Regular', 'Regular'],
   ],
 
   /** HTML del resumen de referencia de una especie (m = mes elegido, 1–12) */
@@ -429,14 +531,14 @@ const ESPECIES = {
         <div><dt>Come</dt><dd>${F.come}</dd></div>
         <div><dt>Dónde vive</dt><dd>${F.fondo}</dd></div>
         <div><dt>Técnica</dt><dd>${F.tecnica}</dd></div>
-        <div><dt>Talla mínima</dt><dd>${F.talla} cm</dd></div>
+        <div><dt>${F.tallaTxt ? 'Tamaño mínimo' : 'Talla mínima'}</dt><dd>${F.tallaTxt || `${F.talla} cm`}</dd></div>
       </dl>
       <h4>Calendario</h4>
       <ol class="sp-cal">${cal}</ol>
       <p><b>${M.name}:</b> ${M.label.toLowerCase()}. ${M.txt}.</p>
       <h4>Condiciones</h4>${li(F.cond)}
       <h4>Mareas</h4>${li(F.marea)}
-      <h4>${sp === 'lubina' ? 'Señuelos' : 'Equipo y cebos'}</h4>
+      <h4>${sp === 'lubina' ? 'Señuelos' : this.CEF.includes(sp) ? 'Equipo y señuelos' : 'Equipo y cebos'}</h4>
       <table class="sp-tab-ref">${F.equipo.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table>
       <p><b>Mejores momentos:</b> ${F.momentos}</p>
       <h4>Según las condiciones</h4>
@@ -454,9 +556,193 @@ const ESPECIES = {
       <li>Licencia de pesca marítima recreativa en vigor.</li>
       <li>Máximo dos cañas o sedales y seis anzuelos por licencia.</li>
       <li>Límite general de cinco kilos por licencia y día, con las excepciones previstas.</li>
+      <li><b>Pulpo:</b> peso mínimo de <b>1 kg</b> y <b>veda</b>. El plan gallego 2026-2027 fija la veda del <b>1 de mayo al 1 de julio de 2026</b>, también para la pesca recreativa; la de 2027 hay que consultarla cuando se publique.</li>
+      <li><b>Calamar y choco:</b> cuentan dentro del límite de kilos; la potera y los demás aparejos, según la normativa vigente.</li>
       <li>Prohibido vender las capturas; respeta especies protegidas, vedas y la distancia a playas con bañistas.</li>
     </ul>
     <p class="sp-note">Consulta siempre la normativa vigente antes de salir (PescaREC / Xunta de Galicia).</p>`,
+
+  /* ------------------------------------------------------
+     Cefalópodos: calamar, choco y pulpo
+     Se valoran por separado tres cosas (no son lo mismo):
+       1. Si están (época, reproducción y veda) ............ hasta 25
+       2. Si están activos (luz, corriente, temperatura) .... hasta 35
+       3. Si es fácil pescarlos (mar, agua, viento, lluvia) . hasta 40
+     La nota es la suma (0–100). La mar de fondo y el viento cuentan como
+     dificultad para presentar el señuelo y pescar con seguridad, no como
+     que el animal desaparezca. La luna no puntúa. La lluvia solo resta
+     como posible efecto en rías y desembocaduras.
+     ------------------------------------------------------ */
+  /** Vedas del pulpo conocidas [desde, hasta] (AAAA-MM-DD, ambos incluidos) */
+  VEDA_PULPO: { 2026: ['2026-05-01', '2026-06-30'] },
+  /** Estado de la veda del pulpo para una fecha: 'veda' | 'probable' | null */
+  vedaPulpo(date) {
+    if (!date) return null;
+    const v = this.VEDA_PULPO[date.slice(0, 4)];
+    if (v) return date >= v[0] && date <= v[1] ? 'veda' : null;
+    const m = +date.slice(5, 7);
+    return m === 5 || m === 6 ? 'probable' : null;
+  },
+  WC: {
+    // Facilidad: mar (máx. 20)
+    mar: {
+      calamar: { calma: 20, poca: 17, movida: 8, fuerte: 3, peligro: 0 },
+      choco: { calma: 20, poca: 16, movida: 7, fuerte: 2, peligro: 0 },
+      pulpo: { calma: 18, poca: 20, movida: 9, fuerte: 3, peligro: 0 },
+    },
+    // Actividad: luz (máx. 18)
+    luz: {
+      calamar: { amanecer: 13, atardecer: 18, noche: 18, madrugada: 14, mediodia: 6, dia: 7 },
+      choco: { amanecer: 16, atardecer: 16, noche: 9, madrugada: 9, mediodia: 13, dia: 14 },
+      pulpo: { amanecer: 14, atardecer: 15, noche: 11, madrugada: 11, mediodia: 14, dia: 15 },
+    },
+    // Actividad: corriente según el tramo de marea (máx. 12). Repuntes = poca corriente.
+    marea: {
+      calamar: { subiendo: 12, bajando: 12, antesBajamar: 11, pleamar: 7, bajamar: 6 },
+      choco: { subiendo: 12, bajando: 10, antesBajamar: 9, pleamar: 9, bajamar: 6 },
+      pulpo: { subiendo: 11, bajando: 11, antesBajamar: 11, pleamar: 10, bajamar: 10 },
+    },
+  },
+  /** Luna de tu horario (solo informativa) */
+  moonTxt(c) { const f = c.moon?.ill; return f == null ? null : f < 0.25 ? 'noche sin luna' : f > 0.75 ? 'luna llena o casi' : 'media luna'; },
+
+  evaluateCef(sp, c) {
+    const W = this.WC, pros = [], cons = [], art = this.ART[sp];
+    const P = { pres: 0, act: 0, fac: 0 };
+    const add = (g, pts, ok, txt) => { P[g] += pts; if (txt) (ok ? pros : cons).push(txt); };
+    const cl = this.clarity(c), rain = c.rain ?? 0;
+
+    // 1. Si están: época y veda
+    const M = this.mes(sp, c.month);
+    add('pres', M.r * this.W.mes, M.r >= 3, `<b>${M.name}:</b> ${M.label.toLowerCase()}. ${M.txt}.`);
+    const veda = sp === 'pulpo' ? this.vedaPulpo(c.date) : null;
+
+    // 2. Si están activos: luz, corriente y temperatura
+    const luz = (c.light || []).filter((x) => x.min >= 30).map((x) => x.cat);
+    if (!luz.length) P.act += 10;
+    else {
+      const best = luz.reduce((a, b) => (W.luz[sp][b] > W.luz[sp][a] ? b : a)), pts = W.luz[sp][best];
+      const mejor = { calamar: 'el atardecer y la noche, mejor con luces', choco: 'el amanecer, el atardecer y el día con agua clara', pulpo: 'las horas de luz y el atardecer' }[sp];
+      add('act', pts, pts >= 13, pts >= 13 ? `Tu horario incluye <b>${this.LUZ_TXT[best]}</b>, buen momento para ${art}.` : `La mejor luz de tu horario es <b>${this.LUZ_TXT[best]}</b>; para ${art} suelen ir mejor ${mejor}.`);
+    }
+    const seg = (c.tideSeg || []).filter((x) => x.min >= 30).map((x) => x.estado);
+    if (!c.tideSeg) { P.act += 7; cons.push('Sin datos de marea.'); }
+    else if (seg.length) {
+      const best = seg.reduce((a, b) => (W.marea[sp][b] > W.marea[sp][a] ? b : a)), pts = W.marea[sp][best];
+      const corr = best === 'subiendo' || best === 'bajando' || best === 'antesBajamar';
+      const t = sp === 'pulpo'
+        ? (corr ? 'hay corriente; vale mientras te deje trabajar cómodamente la pulpera' : 'repunte con poca corriente: la pulpera va bien por el fondo')
+        : corr ? `hay corriente${sp === 'choco' && best === 'subiendo' ? ' y el agua entra en los fondos donde caza' : ''}, que activa la alimentación y ayuda a mover la jibionera`
+          : 'repunte con poca corriente; prueba también las horas de marea entrante o saliente';
+      add('act', pts, pts >= 10, `Tu horario coge <b>${this.MAREA_TXT[best]}</b>: ${t}.`);
+    }
+    if (c.coef != null) {
+      if (c.coef >= 100) cons.push(`Coeficiente muy alto (${c.coef}): mucha corriente; busca zonas resguardadas donde puedas controlar el señuelo.`);
+      else if (c.coef >= 70 && sp !== 'pulpo') pros.push(`Coeficiente ${c.coef}: buena corriente en las horas de marea entrante y saliente.`);
+    }
+    const t = c.sst;
+    if (t == null) P.act += 3;
+    else if (sp === 'pulpo') {
+      if (t >= 16) add('act', 5, true, `Agua a ${this.fmt(t)} °C: templada, el pulpo suele estar más activo.`);
+      else if (t >= 13) add('act', 3, true, null);
+      else add('act', 1, false, `Agua fría (${this.fmt(t)} °C): algo menos activo, pero sigue comiendo y se puede capturar.`);
+    } else if (sp === 'calamar') {
+      if (t >= 12 && t <= 18) add('act', 5, true, `Agua a ${this.fmt(t)} °C: dentro del rango habitual del calamar.`);
+      else add('act', 1, false, `Agua a ${this.fmt(t)} °C: fuera del rango habitual del calamar (12–18 °C); puede cambiar dónde está.`);
+    } else {
+      if (t >= 13 && t <= 18) add('act', 5, true, `Agua a ${this.fmt(t)} °C: buena para el choco.`);
+      else add('act', 2, false, `Agua a ${this.fmt(t)} °C: puede estar más profundo o disperso.`);
+    }
+
+    // 3. Si es fácil pescarlos: mar, visibilidad, viento y lluvia
+    const sc = this.seaClass(c.wMax);
+    if (sc == null) { P.fac += 10; cons.push('Sin datos de oleaje para tu horario.'); }
+    else {
+      const pts = W.mar[sp][sc], txt = `${this.SEA_TXT[sc].replace(/^./, (x) => x.toUpperCase())} (ola máx. ${this.fmt(c.wMax)} m)`;
+      const sen = sp === 'pulpo' ? 'la pulpera' : 'la jibionera';
+      const why = { calma: `fácil presentar ${sen}`, poca: `se puede trabajar bien ${sen}`, movida: `cuesta presentar ${sen}; mejor dentro de puertos y rías`, fuerte: `muy difícil presentar ${sen} y pescar con seguridad, aunque ${art} siga ahí`, peligro: 'impescable en costa abierta; solo puertos muy resguardados' }[sc];
+      add('fac', pts, pts >= 14, `${txt}: ${why}.`);
+    }
+    if (cl === 'clara') add('fac', 10, true, sp === 'pulpo' ? 'Agua previsiblemente clara: buena.' : `Agua previsiblemente clara: favorable, ${art} caza en buena parte a la vista.`);
+    else if (cl === 'normal') P.fac += 7;
+    else if (sp === 'pulpo') add('fac', 5, false, 'Agua probablemente turbia: al pulpo le afecta menos que al calamar y al choco, aunque no le beneficia.');
+    else add('fac', 1, false, `Agua probablemente turbia: resta eficacia a la jibionera, porque ${art} localiza a sus presas sobre todo a la vista.`);
+    if (c.wind?.v == null) P.fac += 5;
+    else {
+      const v = c.wind.v;
+      if (v < 15) add('fac', 10, true, `Viento flojo (${this.fmt(v, 0)} km/h): se controla bien el señuelo y se nota la picada.`);
+      else if (v < 25) add('fac', 7, true, `Viento moderado (${this.fmt(v, 0)} km/h): todavía se controla el señuelo; mejor al abrigo.`);
+      else if (v < 35) add('fac', 3, false, `Viento de ${this.fmt(v, 0)} km/h: complica la presentación y notar las picadas.`);
+      else add('fac', 0, false, `Viento fuerte (${this.fmt(v, 0)} km/h): muy difícil controlar el señuelo.`);
+    }
+    if (rain >= 15) add('fac', -5, false, `Mucha lluvia (${this.fmt(rain, 0)} mm): en rías y cerca de desembocaduras, el agua dulce y los sedimentos pueden empeorar el sitio (aunque a veces arrastran alimento). En costa abierta afecta menos.`);
+    else if (rain >= 5) add('fac', -2, false, `Lluvia (${this.fmt(rain, 0)} mm): puede notarse en el interior de las rías y en las desembocaduras.`);
+    if (this.postTemporal(c)) cons.push(`Viene de un temporal (${this.fmt(c.prevMax)} m): ${sp === 'pulpo' ? 'el fondo removido puede dejar comida, pero espera a que la mar deje trabajar' : 'el agua puede seguir turbia los primeros días'}.`);
+
+    const clamp = (v, m) => Math.max(0, Math.min(m, Math.round(v)));
+    P.pres = clamp(P.pres, 25); P.act = clamp(P.act, 35); P.fac = clamp(P.fac, 40);
+    let score = P.pres + P.act + P.fac;
+    if (M.r <= 2 && score > 64) { score = 64; cons.push('Fuera de su época más interesante: puede haber, pero aunque el día acompañe la nota no pasa de 64.'); }
+    const tope = sc === 'peligro' ? 30 : sc === 'fuerte' ? 40 : 100;
+    if (score > tope) { score = tope; cons.push(`Con ${this.fmt(c.wMax)} m de ola es muy difícil pescar desde costa: la nota no pasa de ${tope}.`); }
+    if (veda === 'probable' && score > 40) score = 40;
+    if (veda === 'veda') { score = 0; cons.unshift('<b>Pulpo en veda</b> (en 2026, del 1 de mayo al 1 de julio, también para la pesca recreativa): no se puede pescar.'); }
+    else if (veda === 'probable') cons.unshift(`<b>Posible veda del pulpo:</b> en 2026 fue del 1 de mayo al 1 de julio. Consulta la veda de ${c.date.slice(0, 4)} antes de salir.`);
+    const [level, label] = veda === 'veda' ? ['bad', 'En veda'] : veda === 'probable' ? ['bad', 'Posible veda'] : score >= 80 ? ['good', 'Muy buen día'] : score >= 65 ? ['good', 'Buen día'] : score >= 50 ? ['fair', 'Regular'] : ['bad', 'Difícil'];
+    const parts = [
+      { k: 'Están', sub: 'época y reproducción', v: veda === 'veda' ? 0 : P.pres, max: 25 },
+      { k: 'Activos', sub: 'luz, corriente y temperatura', v: P.act, max: 35 },
+      { k: 'Fáciles de pescar', sub: 'mar, agua, viento y lluvia', v: P.fac, max: 40 },
+    ];
+    return { score, level, label, pros, cons, parts };
+  },
+
+  adviceCef(sp, c) {
+    const donde = [], cuando = [], como = [];
+    const w = c.wMax, sc = this.seaClass(w), z = c.zona, cl = this.clarity(c), rain = c.rain ?? 0;
+    const v = c.wind?.v;
+    const seg = (c.tideSeg || []).filter((x) => x.min >= 30), luz = (c.light || []).filter((x) => x.min >= 30);
+    const veda = sp === 'pulpo' ? this.vedaPulpo(c.date) : null;
+    if (veda === 'veda') donde.push('<b>Pulpo en veda:</b> en 2026, del 1 de mayo al 1 de julio, también para la pesca recreativa.');
+    if (z) donde.push(`<b>${z.name}:</b> ${z[sp].charAt(0).toLowerCase() + z[sp].slice(1)}. Sitios típicos: ${this.SITIOS[sp]}.`);
+    if (sc === 'movida' || sc === 'fuerte' || sc === 'peligro') donde.push(`Con ${this.fmt(w)} m de ola cuesta presentar el señuelo y pescar con seguridad: busca el <b>interior de puertos y rías</b> bien resguardados.`);
+    if (rain >= 10) donde.push('Con mucha lluvia, evita la boca de ríos y el fondo de las rías; busca agua más salada y limpia.');
+    else if (cl === 'turbia' && sp !== 'pulpo') donde.push('Agua previsiblemente turbia: busca la zona con el agua más limpia que puedas pescar con seguridad.');
+    if (v != null && v >= 15) donde.push(`Viento de ${this.fmt(v, 0)} km/h (${c.wind.dir}): ponte de espaldas al viento, al abrigo de un muelle o espigón, para controlar el señuelo.`);
+    const corr = seg.filter((x) => x.estado === 'subiendo' || x.estado === 'bajando' || x.estado === 'antesBajamar');
+    const corrTxt = (x) => (x.estado === 'subiendo' ? 'marea entrante' : 'marea saliente');
+
+    if (sp === 'calamar') {
+      donde.push('<b>Busca la luz:</b> farolas del puerto que caen al agua concentran pequeños peces y organismos; el calamar caza en el borde entre la luz y la sombra.');
+      luz.filter((x) => x.cat === 'atardecer').forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, atardecer:</b> muy buen momento; sigue cuando se encienden las luces del puerto.`));
+      luz.filter((x) => x.cat === 'noche').forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, de noche:</b> muy bueno bajo las luces.`));
+      luz.filter((x) => x.cat === 'madrugada' || x.cat === 'amanecer').forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, ${x.cat === 'amanecer' ? 'amanecer' : 'antes del amanecer'}:</b> buen rato hasta que la luz es plena.`));
+      corr.forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, ${corrTxt(x)}:</b> corriente activa, de lo más interesante.`));
+      if (!luz.some((x) => x.cat !== 'dia' && x.cat !== 'mediodia')) cuando.push('Tu horario es de pleno día: el calamar suele estar más profundo. Si puedes, alarga hasta el anochecer.');
+      como.push('<b>Eging:</b> lanza, deja bajar la jibionera contando, da 2–3 tirones y haz pausas. <b>Muchas picadas llegan mientras baja</b>: vigila el hilo en la caída.');
+      como.push(`<b>Jibionera 2,5–3,5</b>, según el tamaño del calamar y la profundidad. ${luz.some((x) => x.cat === 'noche' || x.cat === 'madrugada') ? 'Con poca luz, colores luminosos o UV' : 'De día, colores naturales con buena visibilidad'}${cl !== 'clara' ? '; con agua tomada, colores más visibles' : ''}.`);
+      como.push('<b>Potera</b> con jurel o sardina bajo boya, cerca de la luz, siempre según la normativa.');
+      como.push('Cuando lo notes, recoge <b>con tensión constante</b>, sin tirones, y sácalo con salabre: tiene la carne blanda.');
+    } else if (sp === 'choco') {
+      donde.push('<b>Arena y fango, transiciones de arena a roca, zonas con algas</b>, canales y entradas de ría, en sitios resguardados con peces pequeños y camarones. La profundidad de 1–6 m es solo un punto de partida desde costa.');
+      corr.forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, ${corrTxt(x)}:</b> ${x.estado === 'subiendo' ? 'la marea que probaría primero' : 'no la descartes'}.`));
+      luz.filter((x) => x.cat === 'amanecer' || x.cat === 'atardecer').forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, ${x.cat}:</b> buen momento.`));
+      if (cl !== 'turbia' && luz.some((x) => x.cat === 'dia' || x.cat === 'mediodia')) cuando.push('De día, con el agua relativamente clara, también merece la pena.');
+      como.push('<b>Trabaja cerca del fondo:</b> pequeños tirones sin brusquedad y deja que la jibionera vuelva a bajar.');
+      como.push('Prueba <b>distintas velocidades</b> de recogida hasta dar con la que funciona.');
+      como.push('No la arrastres todo el rato por el fondo: se engancha.');
+      if (cl !== 'clara') como.push('Con agua algo tomada, colores naranja o rosa.');
+    } else {
+      donde.push('<b>Roca natural con grietas, agujeros y bloques</b>, escolleras y fondos mixtos de arena y roca, con cangrejos. Los fondos rocosos naturales suelen ser más interesantes que los muelles.');
+      if (seg.length) cuando.push('Entrante o vaciante: lo importante es el tramo en el que la corriente te deje trabajar cómodamente la pulpera.');
+      seg.filter((x) => x.estado === 'bajamar' || x.estado === 'pleamar').forEach((x) => cuando.push(`<b>${x.desde}–${x.hasta}, ${x.estado}:</b> repunte con poca corriente: la pulpera va bien por el fondo.`));
+      como.push('<b>Desde costa, con pulpera</b> de plomo y garfios, mejor con un cangrejo o un trozo de caballa atado. Desde embarcación la presentación es distinta.');
+      como.push('Arrástrala <b>despacio y a pequeños golpes</b> sin despegarla del fondo.');
+      como.push('Al notar peso, espera unos segundos y <b>tira continuo sin dar tregua</b>: si se agarra a la piedra, mantén la tensión.');
+      como.push('<b>Peso mínimo 1 kg</b>: devuelve los pequeños. Respeta la veda.');
+    }
+    return { donde, cuando: this.byTime(cuando), como };
+  },
 
   /** Frases que empiezan por una hora («<b>08:00…»), en orden; el resto, detrás */
   byTime(a) {

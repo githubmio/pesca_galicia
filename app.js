@@ -54,7 +54,7 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '33';
+const APP_VERSION = '35';
 const APP_DATE = '29 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
@@ -1545,7 +1545,8 @@ function speciesConditions(q, d) {
     rain: d.forecast?.daily?.precipitation_sum?.[0] ?? null,
     prevMax: pw.length ? Math.max(...pw) : null,
     zona: typeof ESPECIES !== 'undefined' ? ESPECIES.zona(q.lat, q.lon) : null,
-    month: +q.date.slice(5, 7), from: q.from, to: q.to, r0, r1,
+    moon: typeof SunCalc !== 'undefined' ? { ill: SunCalc.getMoonIllumination(naiveToDate((r0 + r1) / 2)).fraction } : null,
+    month: +q.date.slice(5, 7), date: q.date, from: q.from, to: q.to, r0, r1,
   };
 }
 
@@ -1587,11 +1588,17 @@ function blockEspecies(q, d) {
   const order = [...list].sort((a, b) => b.ev.score - a.ev.score);
   const cur = list.some((x) => x.key === state.spTab) ? state.spTab : order[0].key;
   state.spTab = cur;
+  // Cefalópodos (calamar, choco y pulpo) van juntos en una subpestaña
+  const isCef = (k) => E.CEF?.includes(k);
+  const cefs = list.filter((x) => isCef(x.key));
+  const cefCur = isCef(cur) ? cur : (cefs.length ? [...cefs].sort((a, b) => b.ev.score - a.ev.score)[0].key : null);
+  const tabKeys = [...list.filter((x) => !isCef(x.key)).map((x) => [x.key, x.name]), ...(cefs.length ? [['cef', 'Cefalópodos']] : [])];
+  const curTab = isCef(cur) ? 'cef' : cur;
   const safety = E.safety(c), scen = E.scenarios(c);
   const where = c.zona ? `${c.zona.name}` : 'tu punto';
   const rank = order.map((x) => `
       <button type="button" class="sp-rank v-${x.ev.level}" data-go-sp="${x.key}">
-        <span class="sp-rank-name">${x.name}</span>
+        <span class="sp-rank-name">${x.name}${isCef(x.key) ? '<small>cefalópodo</small>' : ''}</span>
         <span class="sp-bar"><i style="width:${x.ev.score}%"></i></span>
         <span class="sp-rank-val">${x.ev.score}</span>
         <span class="sp-rank-lab">${x.ev.label}</span>
@@ -1606,7 +1613,7 @@ function blockEspecies(q, d) {
       ${scen.length ? `<h3 class="adv-h">Situaciones de la guía que encajan</h3><ul class="adv-list">${scen.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
     </div>
   </section>`;
-  const tabs = `<div class="sp-tabs" role="tablist" aria-label="Especies">${list.map((x) => `<button type="button" role="tab" class="sp-tab" data-sp="${x.key}" aria-selected="${x.key === cur}">${x.name}</button>`).join('')}</div>`;
+  const tabs = `<div class="sp-tabs" role="tablist" aria-label="Especies">${tabKeys.map(([k, n]) => `<button type="button" role="tab" class="sp-tab${k === 'cef' ? ' sp-tab-cef' : ''}" data-sp="${k}" aria-selected="${k === curTab}">${n}</button>`).join('')}</div>`;
   const art = E.ART;
   const panel = (x) => {
     const ev = x.ev, M = E.mes(x.key, c.month);
@@ -1617,6 +1624,7 @@ function blockEspecies(q, d) {
         <div class="verdict v-${ev.level}">
           <div class="v-head"><span class="v-label">${x.name} · ${esc(M.name)}</span><span class="v-val">${ev.score}/100</span></div>
           <p class="v-text">${ev.label} para ${art[x.key]}</p>
+          ${ev.parts ? `<div class="sp-parts">${ev.parts.map((p) => `<div class="sp-part"><span class="sp-part-k"><b>${p.k}</b><small>${p.sub}</small></span><span class="sp-bar"><i style="width:${Math.round((100 * p.v) / p.max)}%"></i></span><span class="sp-part-v">${p.v}/${p.max}</span></div>`).join('')}</div>` : ''}
           ${ev.pros.length ? `<h3 class="adv-h">A favor</h3><ul class="adv-list sp-pros">${ev.pros.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
           ${ev.cons.length ? `<h3 class="adv-h">En contra</h3><ul class="adv-list sp-cons">${ev.cons.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
         </div>
@@ -1627,18 +1635,32 @@ function blockEspecies(q, d) {
     else adv = safeBlock(`${x.name}: dónde, cuándo y cómo`, () => `<section class="block"><h2>${x.name}: dónde, cuándo y cómo <span class="src">Orientativo</span></h2><div class="block-inner">${adviceHtml(q, E.advice(x.key, c))}</div></section>`);
     const ref = safeBlock(`Resumen: ${x.name}`, () => `<section class="block"><h2>Resumen: ${x.name.toLowerCase()} <span class="src">Guía</span></h2><div class="block-inner"><div class="tips sp-ref">${E.summaryHtml(x.key, c.month)}</div></div></section>`);
     const extra = x.key === 'lubina' ? safeBlock('Consejos para la lubina', () => blockTips()) : '';
+    if (isCef(x.key)) return `<div class="sp-sub" data-sub="${x.key}"${x.key === cefCur ? '' : ' hidden'}><h2 class="sp-print-title">${x.name}</h2>${verdict}${adv}${ref}</div>`;
     return `<div class="sp-panel" data-sp="${x.key}" role="tabpanel"${x.key === cur ? '' : ' hidden'}>
       <h2 class="sp-print-title">${x.name}</h2>${verdict}${adv}${ref}${extra}</div>`;
   };
+  const cefPanel = cefs.length ? `<div class="sp-panel" data-sp="cef" role="tabpanel"${curTab === 'cef' ? '' : ' hidden'}>
+      <section class="block"><h2>Cefalópodos <span class="src">Orientativo</span></h2><div class="block-inner">
+        <p class="adv-intro">La nota de cada uno separa tres cosas: <b>si están</b> (época y reproducción), <b>si están activos</b> (luz, corriente y temperatura) y <b>si es fácil pescarlos</b> (mar, agua, viento y lluvia). La mar de fondo y el viento cuentan como dificultad para presentar el señuelo, no como que se vayan. Elige uno:</p>
+        <div class="sp-subtabs" role="tablist">${cefs.map((x) => `<button type="button" role="tab" class="sp-subtab v-${x.ev.level}" data-sub="${x.key}" aria-selected="${x.key === cefCur}"><b>${x.name}</b><span>${x.ev.score}</span></button>`).join('')}</div>
+      </div></section>
+      ${cefs.map(panel).join('')}</div>` : '';
   const norma = `<section class="block"><h2>Normativa básica <span class="src">Guía</span></h2><div class="block-inner"><div class="tips">${E.NORMATIVA_HTML}</div></div></section>`;
-  return top + tabs + list.map(panel).join('') + norma;
+  return top + tabs + list.filter((x) => !isCef(x.key)).map(panel).join('') + cefPanel + norma;
 }
 
 /** Cambia de subpestaña dentro de «Especies» */
 function showSpTab(key) {
+  const cef = typeof ESPECIES !== 'undefined' && ESPECIES.CEF?.includes(key);
+  if (key === 'cef') key = document.querySelector('#resBody .sp-subtab[aria-selected="true"]')?.dataset.sub || 'calamar';
+  const tab = cef || ESPECIES?.CEF?.includes(key) ? 'cef' : key;
   state.spTab = key;
-  document.querySelectorAll('#resBody .sp-panel').forEach((p) => { p.hidden = p.dataset.sp !== key; });
-  document.querySelectorAll('#resBody .sp-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sp === key)));
+  document.querySelectorAll('#resBody .sp-panel').forEach((p) => { p.hidden = p.dataset.sp !== tab; });
+  document.querySelectorAll('#resBody .sp-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sp === tab)));
+  if (tab === 'cef') {
+    document.querySelectorAll('#resBody .sp-sub').forEach((p) => { p.hidden = p.dataset.sub !== key; });
+    document.querySelectorAll('#resBody .sp-subtab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.sub === key)));
+  }
 }
 
 /**
@@ -2847,9 +2869,9 @@ function init() {
   on('#btnPdf', 'click', exportPdf);
   on('#resTabs', 'click', (e) => { const b = e.target.closest('.res-tab'); if (b) showResTab(b.dataset.tab); });
   on('#resBody', 'click', (e) => {
-    const b = e.target.closest('.sp-tab, [data-go-sp]');
+    const b = e.target.closest('.sp-tab, .sp-subtab, [data-go-sp]');
     if (!b) return;
-    showSpTab(b.dataset.sp || b.dataset.goSp);
+    showSpTab(b.dataset.sub || b.dataset.sp || b.dataset.goSp);
     if (b.dataset.goSp) document.querySelector('#resBody .sp-tabs')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
   on('#resTabs', 'keydown', (e) => {

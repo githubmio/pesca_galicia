@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 33)
+# Pesca Galicia — PWA (versión 35)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -88,7 +88,15 @@ La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fu
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
 
-## 2p. Mis pesqueros por tipo, sin «Exportar previsiones» (versión 33)
+## 2q. Cefalópodos en «Especies» (versión 35)
+
+- Nueva subpestaña **Cefalópodos** con **calamar**, **choco** y **pulpo** (reglas en `especies.js`: `CEF`, `WC`, `evaluateCef`, `adviceCef`, calendario, ficha, zonas y comparativa).
+- Nota de 0 a 100: época 25 · mar 20 · luz 20 · agua (claridad y lluvia) 12 · marea 10 · viento 10, más temperatura del agua y luna (calamar de noche). Fuera de temporada no pasa de 60; con 1,5–2 m de ola no pasa de 40 y con más de 2 m, de 30.
+- Reglas comunes: agua limpia, salada y tranquila; las lluvias fuertes (agua dulce en la ría) y el agua turbia tras un temporal restan.
+- Calamar: octubre–febrero, atardecer y noche bajo las luces del puerto, pleamar, noches sin luna. Choco: marzo–junio, fondos de arena y algas en las rías, marea subiendo. Pulpo: junio–septiembre, roca y escolleras, agua templada, peso mínimo 1 kg y veda.
+- Son tendencias generales de pesca, orientativas.
+
+## 2p. Mis pesqueros por tipo, sin «Exportar previsiones» (versión 35)
 
 - **Mis pesqueros** es un desplegable agrupado por tipo: Costa, Puerto, Río y Embalse (y «Sin tipo»). Al elegir uno se va a él; ✎ cambia el nombre o el tipo y ✕ lo borra. Los pesqueros antiguos toman el tipo de su nombre la primera vez.
 - **Guardar pesquero** averigua solo el nombre y el tipo: primero una jornada de «Lo que hemos pescado» a menos de 300 m; si no, OpenStreetMap (puerto, espigón, playa, embalse, río o costa, con el pueblo más cercano si no hay nombre). Si no lo averigua, se escribe a mano.
@@ -389,14 +397,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="33">` y el texto "Versión de la app: 33 (29 dic 2026)"
+- `index.html`: `<meta name="app-version" content="35">` y el texto "Versión de la app: 35 (29 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v33'`
+- `sw.js`: `VERSION = 'pg-v35'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

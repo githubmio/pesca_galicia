@@ -732,3 +732,21 @@ button, select, input { font: inherit; color: inherit; }
 .chip-t { border: 2px solid var(--sea); background: var(--paper); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; cursor: pointer; }
 .chip-t[aria-pressed="true"] { background: var(--sea); color: #fff; }
 #btnConcl:disabled { opacity: .5; cursor: not-allowed; }
+
+/* v34: cefalópodos dentro de «Especies» */
+.sp-tab-cef { flex: 1.4; font-size: 15px; }
+.sp-rank-name small { display: block; font-size: 11px; font-weight: 700; color: var(--rock); }
+.sp-subtabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.sp-subtab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 2px solid var(--sea); border-bottom-width: 6px; border-radius: var(--radius-s); background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+.sp-subtab b { font-size: 16px; }
+.sp-subtab span { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sp-subtab.v-good { border-bottom-color: #1B7F3B; } .sp-subtab.v-fair { border-bottom-color: #C79100; } .sp-subtab.v-bad { border-bottom-color: var(--alert); }
+.sp-subtab[aria-selected="true"] { background: var(--sea); color: var(--paper); }
+@media print { .sp-sub[hidden], .sp-panel[hidden] { display: block !important; } .sp-subtabs { display: none; } }
+
+/* v35: nota de cefalópodos en tres partes */
+.sp-parts { display: grid; gap: 6px; margin: 8px 0 4px; }
+.sp-part { display: grid; grid-template-columns: 128px 1fr 44px; align-items: center; gap: 8px; }
+.sp-part-k b { display: block; font-size: 14px; } .sp-part-k small { display: block; font-size: 11px; color: var(--rock); line-height: 1.2; }
+.sp-part-v { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+.sp-part .sp-bar { grid-area: auto; width: 100%; }
