@@ -1,4 +1,4 @@
-# Pesca Galicia — PWA (versión 32)
+# Pesca Galicia — PWA (versión 33)
 
 PWA ligera (HTML + CSS + JavaScript, sin compilación) con viento, oleaje, mar de fondo, mareas, luna, batimetría e isobaras para pescar en la costa gallega. Exporta las previsiones a Google Drive en JSON y permite analizarlas y compararlas después.
 
@@ -87,6 +87,13 @@ Bloque nuevo justo debajo del resumen del día. Puntúa de 0 a 100 cada hora del
 La temperatura del agua multiplica la nota del día (×0,93 favorable, ×0,82 fuera de rango) y con ola ≥3,5 m o rachas ≥70 km/h la hora queda en 20 como máximo. **Todo es editable** al principio de `actividad.js` (pesos, tablas, umbrales, duración de las franjas).
 
 Las horas ya pasadas de hoy se ven atenuadas y no cuentan para las franjas. El día siguiente necesita una descarga extra (viento, presión, oleaje y mareas de los dos días), hecha en paralelo con el resto. Si el modelo de oleaje no llega tan lejos, se avisa. Las previsiones exportadas con la versión 13 se pueden abrir, pero solo puntúan el día elegido.
+
+## 2p. Mis pesqueros por tipo, sin «Exportar previsiones» (versión 33)
+
+- **Mis pesqueros** es un desplegable agrupado por tipo: Costa, Puerto, Río y Embalse (y «Sin tipo»). Al elegir uno se va a él; ✎ cambia el nombre o el tipo y ✕ lo borra. Los pesqueros antiguos toman el tipo de su nombre la primera vez.
+- **Guardar pesquero** averigua solo el nombre y el tipo: primero una jornada de «Lo que hemos pescado» a menos de 300 m; si no, OpenStreetMap (puerto, espigón, playa, embalse, río o costa, con el pueblo más cercano si no hay nombre). Si no lo averigua, se escribe a mano.
+- Se quita el botón **«Exportar previsiones»**: cada consulta se guarda sola en el móvil y las hechas desde «Lo que hemos pescado» también van a Drive y a «Análisis de previsiones pasadas».
+- **Conclusiones: previsión + capturas** queda desactivado de momento.
 
 ## 2o. Pestaña «Alertas», MeteoGalicia primero y «Presión» (versión 32)
 
@@ -382,14 +389,14 @@ Para la otra app:
 
 Cambia la misma versión en los ocho sitios y sube la carpeta completa:
 
-- `index.html`: `<meta name="app-version" content="32">` y el texto "Versión de la app: 32 (28 dic 2026)"
+- `index.html`: `<meta name="app-version" content="33">` y el texto "Versión de la app: 33 (29 dic 2026)"
 - `app.js`: `APP_VERSION` y su fecha, `APP_DATE` (la que se ve junto al número)
 - `lubina.js`: `version`
 - `actividad.js`: `ACTIVIDAD.version`
 - `capturas.js`: `CAPTURAS.version`
 - `invitaciones.js`: `INV.version`
 - `sync.js`: `PG_SYNC.version`
-- `sw.js`: `VERSION = 'pg-v32'`
+- `sw.js`: `VERSION = 'pg-v33'`
 
 Si se mezclan versiones, la app lo avisa al abrirse.
 

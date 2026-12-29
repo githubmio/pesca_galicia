@@ -23,7 +23,7 @@
 'use strict';
 
 const INV = {
-  version: '32',
+  version: '33',
   file: './invitaciones.json',
   ls: {
     token: 'pg.invite',        // invitación activada en este móvil

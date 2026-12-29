@@ -722,3 +722,13 @@ button, select, input { font: inherit; color: inherit; }
 .src-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 14px; }
 .src-list li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed rgba(0,0,0,.12); padding: 4px 0; font-size: 14px; }
 .src-list .src-mg { color: #1f7a4d; }
+
+/* v33: Mis pesqueros en un desplegable agrupado por tipo */
+.spots-row { display: flex; gap: 6px; align-items: stretch; }
+.spots-row select { flex: 1; min-width: 0; font: inherit; font-weight: 700; padding: 10px 12px; border: 2px solid var(--sea); border-radius: 12px; background: var(--paper); }
+.spots-row .btn { flex: none; padding: 8px 12px; }
+.spots-row .spot-del { color: var(--alert); }
+.spot-tipos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip-t { border: 2px solid var(--sea); background: var(--paper); border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; cursor: pointer; }
+.chip-t[aria-pressed="true"] { background: var(--sea); color: #fff; }
+#btnConcl:disabled { opacity: .5; cursor: not-allowed; }

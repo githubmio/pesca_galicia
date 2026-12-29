@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '32';
-const APP_DATE = '28 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '33';
+const APP_DATE = '29 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -328,41 +328,116 @@ function pgAsk(o) {
 const getSpots = () => { try { return JSON.parse(localStorage.getItem(LS.spots) || '[]'); } catch { return []; } };
 const setSpots = (s) => localStorage.setItem(LS.spots, JSON.stringify(s));
 
+/* Tipos de pesquero (y equivalencias con los tipos de lugar de «Lo que hemos pescado») */
+const SPOT_TIPOS = ['Costa', 'Puerto', 'Río', 'Embalse'];
+const SPOT_DE_LQ = { Playa: 'Costa', 'Espigón': 'Costa', Rocas: 'Costa', Mar: 'Costa', 'Embarcación': 'Costa', Puerto: 'Puerto', 'Río': 'Río', Embalse: 'Embalse' };
+/** Tipo deducido del nombre (para los pesqueros guardados antes de tener tipo) */
+function spotTipoNombre(n) {
+  const t = String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return /\b(puerto|porto|darsena|muelle|club nautico|marina)\b/.test(t) ? 'Puerto'
+    : /\b(embalse|encoro|presa|pantano)\b/.test(t) ? 'Embalse'
+    : /\b(rio|rego|regato|arroyo|insua|ponte|puente|azud|pozo)\b/.test(t) ? 'Río'
+    : /\b(playa|praia|espigon|rocas?|punta|cabo|acantilado|cala|faro|arenal|costa)\b/.test(t) ? 'Costa' : null;
+}
+/** Nombre y tipo del sitio: primero una jornada de «Lo que hemos pescado» a menos de 300 m; si no, OpenStreetMap */
+async function detectSpot(lat, lon) {
+  try {
+    const lq = JSON.parse(localStorage.getItem('lqhp.v1') || 'null');
+    const near = (lq?.jornadas || []).filter((j) => !j.deleted && j.lat != null && j.lugar).map((j) => ({ j, d: haversineKm(lat, lon, j.lat, j.lon) })).filter((x) => x.d < 0.3).sort((a, b) => a.d - b.d)[0];
+    if (near) return { nombre: near.j.lugar, tipo: SPOT_DE_LQ[near.j.entorno] || spotTipoNombre(near.j.lugar), fuente: 'una jornada de «Lo que hemos pescado»' };
+  } catch { /* nada */ }
+  if (!navigator.onLine) return null;
+  const A = (r, f) => `nwr(around:${r},${lat},${lon})${f};`;
+  const q = `[out:json][timeout:12];(${A(500, '[leisure=marina]')}${A(500, '[landuse=harbour]')}${A(500, '[harbour]')}${A(250, '[man_made~"^(pier|breakwater|groyne|quay)$"]')}${A(300, '[natural=beach]')}${A(700, '[water~"^(reservoir|basin)$"]')}${A(700, '[landuse=reservoir]')}${A(300, '[waterway~"^(river|stream)$"]')}${A(300, '[water=river]')}${A(400, '[natural=coastline]')}${A(3000, '[place~"^(village|town|hamlet|suburb|city)$"]')});out tags center 60;`;
+  let r = null;
+  for (const u of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+      const res = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+      clearTimeout(t);
+      if (res.ok) { r = await res.json(); break; }
+    } catch { /* el siguiente */ }
+  }
+  if (!r?.elements) return null;
+  const E = r.elements.map((e) => { const c = e.center || e; return { t: e.tags || {}, d: c.lat != null ? haversineKm(lat, lon, c.lat, c.lon) : 9 }; });
+  const by = (f) => E.filter((e) => f(e.t)).sort((a, b) => a.d - b.d)[0];
+  const nm = (x) => x?.t?.name || null;
+  const clean = (n) => (n ? n.replace(/^(praia|playa|porto|puerto|espig[oó]n|encoro|embalse|r[ií]o)\s+(de\s+la|de|da|do|das|dos|del)\s+/i, '').replace(/^(praia|playa)\s+/i, '').trim() : n);
+  const pl = nm(by((t) => /^(village|town|hamlet|suburb|city)$/.test(t.place || '')));
+  let x;
+  if ((x = by((t) => t.leisure === 'marina' || t.landuse === 'harbour' || t.harbour || /^(pier|quay)$/.test(t.man_made || '')))) return { nombre: clean(nm(x)) || pl, tipo: 'Puerto', fuente: 'OpenStreetMap' };
+  if ((x = by((t) => /^(breakwater|groyne)$/.test(t.man_made || '')))) return { nombre: nm(x) || pl, tipo: 'Costa', fuente: 'OpenStreetMap' };
+  if ((x = by((t) => t.natural === 'beach'))) return { nombre: clean(nm(x)) || pl, tipo: 'Costa', fuente: 'OpenStreetMap' };
+  if ((x = by((t) => /^(reservoir|basin)$/.test(t.water || '') || t.landuse === 'reservoir'))) return { nombre: clean(nm(x)) || pl, tipo: 'Embalse', fuente: 'OpenStreetMap' };
+  if ((x = by((t) => /^(river|stream)$/.test(t.waterway || '') || t.water === 'river'))) return { nombre: nm(x) ? `${nm(x)}${pl ? ` (${pl})` : ''}` : pl, tipo: 'Río', fuente: 'OpenStreetMap' };
+  if (E.some((e) => e.t.natural === 'coastline')) return { nombre: pl, tipo: 'Costa', fuente: 'OpenStreetMap' };
+  return pl ? { nombre: pl, tipo: null, fuente: 'OpenStreetMap' } : null;
+}
+/** Diálogo de nombre + tipo (el nombre y el tipo se rellenan solos si se averiguan) */
+function spotDialog({ title, nombre = '', tipo = null, ok = 'Guardar', buscar = null }) {
+  return new Promise((resolve) => {
+    const p = pgAsk({ title, text: buscar ? 'Buscando el nombre y el tipo del sitio…' : '', input: { placeholder: 'Nombre del pesquero', max: 40, value: nombre }, ok });
+    const dlg = document.getElementById('dlgAsk'), body = dlg.querySelector('.dlg-body'), txt = dlg.querySelector('.dlg-text');
+    body.insertAdjacentHTML('beforeend', `<div class="spot-tipos" role="radiogroup" aria-label="Tipo">${SPOT_TIPOS.map((t) => `<button type="button" class="chip-t" data-t="${t}" aria-pressed="${t === tipo}">${t}</button>`).join('')}</div>`);
+    let sel = tipo;
+    body.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { sel = b.dataset.t; body.querySelectorAll('[data-t]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }));
+    if (buscar) buscar.then((r) => {
+      if (!dlg.open) return;
+      const inp = dlg.querySelector('.dlg-input');
+      if (r?.nombre && inp && !inp.value.trim()) inp.value = r.nombre;
+      if (r?.tipo && !sel) body.querySelector(`[data-t="${r.tipo}"]`)?.click();
+      if (txt) txt.textContent = r ? `Encontrado con ${r.fuente}${r.nombre ? '' : ' (sin nombre)'}. Cámbialo si no es así.` : 'No se ha podido averiguar: escribe el nombre y elige el tipo.';
+    }).catch(() => { if (txt) txt.textContent = 'No se ha podido averiguar: escribe el nombre y elige el tipo.'; });
+    p.then((v) => resolve(v == null ? null : { nombre: String(v).trim().slice(0, 40), tipo: sel || null }));
+  });
+}
 async function saveSpot() {
   if (state.lat == null) return;
-  const name = ((await pgAsk({ title: 'Guardar pesquero', text: `${state.lat.toFixed(4)}, ${state.lon.toFixed(4)}`, input: { placeholder: 'p. ej. Espigón de Burela', max: 40 }, ok: 'Guardar' })) || '').trim();
-  if (!name) return;
+  const lat = state.lat, lon = state.lon;
+  const r = await spotDialog({ title: `Guardar pesquero · ${lat.toFixed(4)}, ${lon.toFixed(4)}`, buscar: detectSpot(lat, lon) });
+  if (!r?.nombre) return;
   const spots = getSpots();
-  spots.push({ id: Date.now().toString(36), name: name.slice(0, 40), lat: state.lat, lon: state.lon });
+  spots.push({ id: Date.now().toString(36), name: r.nombre, tipo: r.tipo, lat, lon });
   setSpots(spots);
-  renderSpots();
-  toast(`Pesquero “${name}” guardado.`);
-  setPoint(state.lat, state.lon, false);   // para que se vea el nombre
+  renderSpots(spots[spots.length - 1].id);
+  toast(`Pesquero “${r.nombre}”${r.tipo ? ` (${r.tipo})` : ''} guardado.`);
+  setPoint(lat, lon, false);   // para que se vea el nombre
 }
 
-function renderSpots() {
-  const spots = getSpots();
+/** «Mis pesqueros» en un desplegable agrupado por tipo */
+function renderSpots(selId) {
+  let spots = getSpots();
+  // Pesqueros antiguos sin tipo: se deduce una vez del nombre o de una jornada cercana
+  let ch = false;
+  spots.forEach((s) => { if (s.tipo === undefined) { s.tipo = spotTipoNombre(s.name); ch = true; } });
+  if (ch) setSpots(spots);
   $('#spotsWrap').hidden = spots.length === 0;
-  $('#spotsList').innerHTML = spots.map((s) => `
-    <li class="spot">
-      <button type="button" data-go="${s.id}">${esc(s.name)}</button>
-      <button type="button" class="del" data-del="${s.id}" aria-label="Borrar ${esc(s.name)}">✕</button>
-    </li>`).join('');
+  const near = state.lat != null && spots.find((x) => haversineKm(x.lat, x.lon, state.lat, state.lon) < 0.3);
+  const cur = selId || near?.id || '';
+  const grp = [...SPOT_TIPOS.map((t) => [t, spots.filter((s) => s.tipo === t)]), ['Sin tipo', spots.filter((s) => !SPOT_TIPOS.includes(s.tipo))]].filter(([, l]) => l.length);
+  $('#spotSel').innerHTML = `<option value="">Elige un pesquero (${spots.length})…</option>` + grp.map(([t, l]) => `<optgroup label="${t}">${l.sort((a, b) => a.name.localeCompare(b.name, 'es')).map((s) => `<option value="${s.id}"${s.id === cur ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</optgroup>`).join('');
+  $('#spotEdit').disabled = $('#spotDel').disabled = !cur;
 }
 
-async function onSpotsClick(e) {
-  const go = e.target.closest('[data-go]');
-  const del = e.target.closest('[data-del]');
-  const spots = getSpots();
-  if (go) {
-    const s = spots.find((x) => x.id === go.dataset.go);
-    if (s) setPoint(s.lat, s.lon, true);
-  } else if (del) {
-    const s = spots.find((x) => x.id === del.dataset.del);
-    if (s && await pgAsk({ title: `¿Borrar «${s.name}»?`, text: 'Se quita de «Mis pesqueros». Las previsiones guardadas no se borran.', ok: 'Borrar', danger: true })) {
-      setSpots(spots.filter((x) => x.id !== s.id));
-      renderSpots();
-    }
+async function onSpotSel() {
+  const s = getSpots().find((x) => x.id === $('#spotSel').value);
+  $('#spotEdit').disabled = $('#spotDel').disabled = !s;
+  if (s) setPoint(s.lat, s.lon, true);
+}
+async function onSpotEdit() {
+  const spots = getSpots(), s = spots.find((x) => x.id === $('#spotSel').value);
+  if (!s) return;
+  const r = await spotDialog({ title: 'Cambiar pesquero', nombre: s.name, tipo: s.tipo, ok: 'Guardar' });
+  if (!r?.nombre) return;
+  s.name = r.nombre; s.tipo = r.tipo;
+  setSpots(spots); renderSpots(s.id);
+  if (state.lat != null) setPoint(state.lat, state.lon, false);
+}
+async function onSpotDel() {
+  const spots = getSpots(), s = spots.find((x) => x.id === $('#spotSel').value);
+  if (s && await pgAsk({ title: `¿Borrar «${s.name}»?`, text: 'Se quita de «Mis pesqueros». Las previsiones guardadas no se borran.', ok: 'Borrar', danger: true })) {
+    setSpots(spots.filter((x) => x.id !== s.id));
+    renderSpots();
   }
 }
 
@@ -2758,7 +2833,9 @@ function init() {
   });
   on('#btnQuery', 'click', consult);
   on('#btnSave', 'click', saveSpot);
-  on('#spotsList', 'click', onSpotsClick);
+  on('#spotSel', 'change', onSpotSel);
+  on('#spotEdit', 'click', onSpotEdit);
+  on('#spotDel', 'click', onSpotDel);
   on('#btnLast', 'click', showLast);
   if ($('#btnLast')) $('#btnLast').hidden = !loadCache();
   setTimeout(handleDeepLink, 300);   // enlace desde «Lo que hemos pescado»

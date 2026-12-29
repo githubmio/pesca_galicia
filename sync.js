@@ -15,7 +15,7 @@
    ========================================================================= */
 'use strict';
 
-const PG_SYNC = { version: '32' };
+const PG_SYNC = { version: '33' };
 
 const DRIVE = {
   folderName: 'Datos app pesca en Galicia',
@@ -715,7 +715,7 @@ async function renderAnalysis() {
   if (!recs.length) {
     body.innerHTML = `<div class="an-empty">
       <p><b>Todavía no hay previsiones guardadas.</b></p>
-      <p>Haz una consulta y pulsa <b>Exportar previsiones</b>: se guardará aquí y en la carpeta “${esc(DRIVE.folderName)}” de tu Google Drive.</p>
+      <p>Aquí salen las previsiones hechas desde «Lo que hemos pescado» (botón «Hacer la previsión»): se guardan solas aquí y en la carpeta “${esc(DRIVE.folderName)}” de tu Google Drive.</p>
       ${driveConfigured() ? '<p>Si ya exportaste desde otro móvil, pulsa <b>Sincronizar</b> para traerlas.</p>' : `<p class="note warn">${NOT_CONFIGURED}: falta el ID de cliente de Google en config.js. Las previsiones se guardarán en este móvil.</p>`}
     </div>`;
   } else if (!list.length) {
