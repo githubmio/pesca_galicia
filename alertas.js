@@ -13,7 +13,7 @@
    ========================================================================= */
 
 const ALERTAS = {
-  version: '36',
+  version: '37',
   meteoalarm: 'https://feeds.meteoalarm.org/api/v1/warnings/feeds-spain',
   aemetUrl: 'https://www.aemet.es/es/eltiempo/prediccion/avisos',
   mgUrl: 'https://www.meteogalicia.gal',

@@ -10,7 +10,7 @@
 'use strict';
 
 const ESPECIES = {
-  version: '36',
+  version: '37',
 
   ART: { lubina: 'la lubina', sargo: 'el sargo', dorada: 'la dorada', calamar: 'el calamar', choco: 'el choco', pulpo: 'el pulpo' },
   /** Cefalópodos: se ven juntos en la subpestaña «Cefalópodos» */
@@ -466,7 +466,7 @@ const ESPECIES = {
       fondo: 'agua libre sobre arena y roca, en puertos, diques y bocas de ría',
       tecnica: 'eging (jibionera) y potera con pez bajo boya, según la normativa',
       clave: 'Caza en buena parte a la vista: el agua limpia le favorece y las luces del puerto concentran sus presas.',
-      tallaTxt: '10 cm (Loligo vulgaris); cuenta en el límite de kilos',
+      tallaTxt: '10 cm; cuenta en el límite de kilos',
       cond: ['Agua limpia: favorable (caza en buena parte a la vista), aunque no imprescindible.', 'Mar en calma o con poco movimiento: facilita mucho la pesca. La mar de fondo complica presentar la jibionera y pescar con seguridad, aunque el calamar no desaparezca.', 'Corriente activa (marea entrante o saliente): muchas veces más importante que la hora exacta de la pleamar.', 'Luces del puerto: concentran pequeños peces y organismos de los que se alimenta.', 'La luna no es un criterio principal: importan más las presas, la luz disponible y la corriente.', 'Viento flojo o moderado, que deje controlar la jibionera y notar la picada.', 'Lluvia fuerte: puede perjudicar en rías y desembocaduras (agua dulce, sedimentos), no en toda la costa.', 'Temperatura del agua: cambia mucho su presencia y actividad; referencia 12–18 °C.'],
       marea: ['Horas de corriente activa, tanto entrante como saliente.', 'Los repuntes (pleamar y bajamar) no son imprescindibles: suelen tener menos movimiento de agua.', 'Con mucha corriente (coeficiente muy alto), busca zonas resguardadas del puerto.'],
       equipo: [['Caña', '2,40–2,70 m de eging, acción ligera'], ['Carrete', '2500–3000'], ['Línea', 'trenzado PE 0,6–0,8 con bajo de fluorocarbono 0,20–0,25 mm'], ['Jibionera', 'talla 2,5–3,5, según el tamaño del calamar y la profundidad'], ['Colores', 'naturales y visibles de día; luminosos o UV cuando la luz lo justifique'], ['Recogida', 'tirones y pausas: muchas picadas llegan mientras la jibionera baja'], ['Potera', 'válida si se adapta al método y a la normativa'], ['Salabre o gancho', 'tiene la carne blanda y se suelta al sacarlo']],
@@ -479,7 +479,7 @@ const ESPECIES = {
       fondo: 'arena y fango, transiciones de arena a roca, zonas con algas, canales y entradas de ría',
       tecnica: 'eging cerca del fondo',
       clave: 'Caza pegado al fondo y en buena parte a la vista; en Galicia se reproduce desde el invierno hasta junio y se acerca a la costa para la puesta.',
-      tallaTxt: '8 cm (Sepia officinalis; choquito 4 cm); cuenta en el límite de kilos',
+      tallaTxt: '8 cm (choquito 4 cm); cuenta en el límite de kilos',
       cond: ['Agua limpia: favorable; el agua turbia le resta eficacia a la jibionera.', 'Mar tranquila: facilita la pesca; la mar de fondo complica presentar el señuelo.', 'Viento flojo o moderado, para trabajar cerca del fondo.', 'Lluvia fuerte: puede perjudicar en rías y desembocaduras, no en toda la costa.', 'Temperatura del agua: influye en cuándo se acerca a la costa.', 'Pesca también de día, sobre todo con el agua relativamente clara. La profundidad de 1–6 m es solo un punto de partida desde costa, no un límite.'],
       marea: ['Preferencia por la marea entrante, sin descartar la vaciante.', 'Cuenta más que haya corriente que te deje trabajar el fondo que la hora exacta de la pleamar.'],
       equipo: [['Caña', '2,40–2,70 m de eging'], ['Línea', 'trenzado PE 0,6–0,8 con bajo de fluorocarbono 0,22–0,28 mm'], ['Jibionera', 'talla 2,5–3,0, para trabajar cerca del fondo'], ['Recogida', 'pequeños tirones sin brusquedad, dejar que vuelva a bajar y probar distintas velocidades'], ['Ojo', 'no la arrastres todo el rato por el fondo, que se engancha'], ['Colores', 'naturales con agua clara; naranja o rosa con agua tomada']],
