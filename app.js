@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '37';
-const APP_DATE = '30 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '38';
+const APP_DATE = '31 dic 2026';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -305,8 +305,10 @@ function pgAsk(o) {
       dlg.id = 'dlgAsk'; dlg.className = 'dialog dialog-ask';
       document.body.appendChild(dlg);
     }
+    const kind = o.kind || (o.danger ? 'danger' : o.input ? 'edit' : 'ask');
+    const icon = o.icon || { danger: '🗑️', edit: '✏️', ask: '❓', info: 'ℹ️', warn: '⚠️', ok: '✅', fish: '🎣' }[kind] || '❓';
     dlg.innerHTML = `<form method="dialog" class="dlg-form">
-      <div class="dlg-head"><h2>${esc(o.title || '')}</h2></div>
+      <div class="dlg-head"><span class="dlg-ic k-${kind}" aria-hidden="true">${icon}</span><h2>${esc(o.title || '')}</h2></div>
       <div class="dlg-body">${o.text ? `<p class="dlg-text">${esc(o.text)}</p>` : ''}
         ${o.input ? `<input class="dlg-input" type="text" maxlength="${o.input.max || 80}" placeholder="${esc(o.input.placeholder || '')}" value="${esc(o.input.value || '')}" autocomplete="off" enterkeyhint="done">` : ''}</div>
       <div class="dlg-actions"><button type="button" class="btn secondary" value="no">${esc(o.cancel || 'Cancelar')}</button>
@@ -376,7 +378,7 @@ async function detectSpot(lat, lon) {
 /** Diálogo de nombre + tipo (el nombre y el tipo se rellenan solos si se averiguan) */
 function spotDialog({ title, nombre = '', tipo = null, ok = 'Guardar', buscar = null }) {
   return new Promise((resolve) => {
-    const p = pgAsk({ title, text: buscar ? 'Buscando el nombre y el tipo del sitio…' : '', input: { placeholder: 'Nombre del pesquero', max: 40, value: nombre }, ok });
+    const p = pgAsk({ title, icon: '📍', text: buscar ? 'Buscando el nombre y el tipo del sitio…' : '', input: { placeholder: 'Nombre del pesquero', max: 40, value: nombre }, ok });
     const dlg = document.getElementById('dlgAsk'), body = dlg.querySelector('.dlg-body'), txt = dlg.querySelector('.dlg-text');
     body.insertAdjacentHTML('beforeend', `<div class="spot-tipos" role="radiogroup" aria-label="Tipo">${SPOT_TIPOS.map((t) => `<button type="button" class="chip-t" data-t="${t}" aria-pressed="${t === tipo}">${t}</button>`).join('')}</div>`);
     let sel = tipo;
@@ -940,6 +942,9 @@ async function fetchAll(q) {
 
   // Tendencias de los próximos 7 días (desde hoy, no desde el día elegido)
   const trendP = fetchTrend(q, marineP, port, s).catch((e) => { console.warn('[Pesca Galicia] Tendencias:', e); return null; });
+  // Pestaña «Mapa»: próximos días y, cerca de Portomarín, el embalse de Belesar (zona.js)
+  const diasP = typeof fetchDias === 'function' ? fetchDias(q, marineP.catch(() => null)).catch(() => null) : Promise.resolve(null);
+  const embP = typeof embalseZona === 'function' && embalseZona(q) ? fetchEmbalse().catch(() => null) : Promise.resolve(undefined);
 
   const [fc, marine, mgFc, tides, pressure, isobars] = await Promise.allSettled([
     fetchForecast(q.lat, q.lon, q.date),
@@ -972,6 +977,8 @@ async function fetchAll(q) {
     prevWaves: await prevWavesP,
     storm: { marine: await stormP, daily: await stormDayP },
     trend: await trendP,
+    dias: await diasP,
+    embalse: await embP,
     alertas: await alertP,
     fuentes,
     mg: mgFc.status === 'fulfilled' ? mgFc.value : null,
@@ -1327,6 +1334,8 @@ function render(q, d, fromCache) {
     ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
     ['Zona seleccionada', 'mapa', () => blockMap(q, d)],
     ['Resumen del día', 'mapa', () => blockA(q, d)],
+    ['Próximos días', 'mapa', () => (typeof blockDias === 'function' ? blockDias(q, d) : '')],
+    ['Embalse de Belesar', 'mapa', () => (typeof blockEmbalse === 'function' && (d.embalse !== undefined || embalseZona(q)) ? blockEmbalse(q, d) : '')],
     ['Presión', 'barometro', () => blockLubina(q, d, 'presion')],
     ['Isobaras', 'barometro', () => blockIsobars(q, d)],
     ['Viento y oleaje', 'mar', () => blockB(q, d)],

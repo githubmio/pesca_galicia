@@ -7,14 +7,14 @@
        zonas ya vistas se puedan consultar sin cobertura.
    Cambia VERSION al publicar una versión nueva.
    ========================================================= */
-const VERSION = 'pg-v37';
+const VERSION = 'pg-v38';
 const SHELL_CACHE = `${VERSION}-shell`;
 const API_CACHE = `${VERSION}-api`;
 const TILE_CACHE = `${VERSION}-tiles`;
 const MAX_TILES = 400;
 
 const SHELL = [
-  './', './index.html', './styles.css', './lubina.js', './especies.js', './app.js', './alertas.js', './actividad.js', './sync.js', './capturas.js', './invitaciones.js', './qrcode.js', './manifest.json',
+  './', './index.html', './styles.css', './lubina.js', './especies.js', './app.js', './alertas.js', './zona.js', './actividad.js', './sync.js', './capturas.js', './invitaciones.js', './qrcode.js', './manifest.json',
   './icon-192.png', './icon-512.png', './config.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',

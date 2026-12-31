@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '37',
+  version: '38',
   entornos: ['Playa', 'Espigón', 'Rocas', 'Mar', 'Puerto', 'Embarcación'],   // v31: «Mar» se desglosa en Playa, Espigón y Rocas
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
@@ -102,7 +102,7 @@ async function driveWhyNot() {
   if (me && lq.email && me.toLowerCase() !== String(lq.email).toLowerCase()) why.push(`Aquí estás conectado con ${me} y «Lo que hemos pescado» con ${lq.email}: cada una mira en un Drive distinto. Desconecta Drive en Ajustes y vuelve a conectar con ${lq.email}.`);
   if (!why.length) why.push(`No hay ningún «lo-que-hemos-pescado.json» creado con este ID${me ? ` en el Drive de ${me}` : ''}. Pasa si «Lo que hemos pescado» lo creó con otro ID de cliente (por ejemplo, antes de cambiarlo) o si todavía no ha guardado nada en Drive. Pulsa «Guardar en Drive ahora» en «Lo que hemos pescado» y prueba otra vez.`);
   const local = (() => { try { return !!JSON.parse(localStorage.getItem(LQ_LOCAL) || 'null')?.jornadas?.length; } catch { return false; } })();
-  await pgAsk({ title: 'No se ve el fichero de capturas en Drive', text: why.join(' ') + (local ? ' De todos modos no hace falta: las capturas de «Lo que hemos pescado» de este móvil ya se leen solas.' : ' Mientras, puedes usar «Cargar fichero».'), ok: 'Entendido', cancel: 'Cerrar' });
+  await pgAsk({ kind: 'info', title: 'No se ve el fichero de capturas en Drive', text: why.join(' ') + (local ? ' De todos modos no hace falta: las capturas de «Lo que hemos pescado» de este móvil ya se leen solas.' : ' Mientras, puedes usar «Cargar fichero».'), ok: 'Entendido', cancel: 'Cerrar' });
 }
 
 /** Lee lo-que-hemos-pescado.json de Drive. Solo es visible si las dos apps usan el mismo ID de cliente de Google. */

@@ -750,3 +750,52 @@ button, select, input { font: inherit; color: inherit; }
 .sp-part-k b { display: block; font-size: 14px; } .sp-part-k small { display: block; font-size: 11px; color: var(--rock); line-height: 1.2; }
 .sp-part-v { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
 .sp-part .sp-bar { grid-area: auto; width: 100%; }
+
+/* v38: diálogos para preguntar, con más diseño */
+.dialog-ask { width: min(92vw, 400px); border-radius: 26px; overflow: hidden; box-shadow: 0 30px 80px rgba(10,22,32,.45), 0 0 0 1px rgba(255,255,255,.06); }
+.dialog-ask::backdrop { background: radial-gradient(circle at 50% 30%, rgba(14,42,63,.55), rgba(10,22,32,.78)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.dialog-ask > form { padding: 0; }
+.dialog-ask .dlg-head { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 26px 22px 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sea) 9%, var(--paper)), var(--paper)); border: 0; position: static; }
+.dialog-ask .dlg-head h2 { margin: 0; font-size: 21px; line-height: 1.25; }
+.dlg-ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: color-mix(in srgb, var(--sea) 12%, var(--paper));
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--sea) 6%, transparent); animation: icPop .35s cubic-bezier(.2,1.4,.4,1); }
+.dlg-ic.k-danger { background: color-mix(in srgb, var(--alert) 14%, var(--paper)); box-shadow: 0 0 0 6px color-mix(in srgb, var(--alert) 7%, transparent); }
+.dlg-ic.k-warn { background: color-mix(in srgb, var(--buoy) 30%, var(--paper)); box-shadow: 0 0 0 6px color-mix(in srgb, var(--buoy) 15%, transparent); }
+.dlg-ic.k-ok { background: #DDF3E4; box-shadow: 0 0 0 6px #EEF9F1; }
+@keyframes icPop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.dialog-ask .dlg-body { padding: 4px 22px 0; text-align: center; }
+.dialog-ask .dlg-text { text-align: center; font-size: 16px; }
+.dialog-ask .dlg-input { text-align: left; border: 2px solid var(--line); background: var(--mist); }
+.dialog-ask .dlg-input:focus { border-color: var(--sea); background: var(--paper); outline: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--sea) 15%, transparent); }
+.dialog-ask .dlg-actions { padding: 14px 22px 22px; margin: 8px 0 0; gap: 10px; }
+.dialog-ask .dlg-actions .btn { min-height: 52px; border-radius: 14px; font-weight: 800; font-size: 16px; }
+.dialog-ask .dlg-actions .btn.secondary { background: var(--mist); border-color: transparent; color: var(--ink); }
+.dialog-ask .dlg-actions .btn.primary { box-shadow: 0 6px 16px color-mix(in srgb, var(--sea) 30%, transparent); }
+.dialog-ask .dlg-actions .btn.danger { box-shadow: 0 6px 16px color-mix(in srgb, var(--alert) 30%, transparent); }
+.dialog-ask .spot-tipos { justify-content: center; }
+
+/* v38: próximos días (pestaña Mapa) */
+.dd-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(164px, 1fr); gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 2px 10px; margin: 8px -2px 0; }
+.dd-card { scroll-snap-align: start; border: 2px solid var(--line); border-top-width: 6px; border-radius: 16px; padding: 10px 10px 8px; background: var(--paper); text-align: center; }
+.dd-card.lv-good { border-top-color: #1B7F3B; } .dd-card.lv-fair { border-top-color: #C79100; } .dd-card.lv-bad { border-top-color: var(--alert); }
+.dd-card header { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; text-transform: capitalize; }
+.dd-card header span { color: var(--rock); font-size: 13px; }
+.dd-ic { font-size: 36px; line-height: 1.2; margin-top: 4px; }
+.dd-sky { margin: 0; font-size: 13px; color: var(--rock); min-height: 2.4em; }
+.dd-t { margin: 2px 0 6px; font-size: 20px; font-weight: 800; } .dd-t .min { color: var(--rock); font-weight: 700; font-size: 16px; }
+.dd-card dl { margin: 0; text-align: left; font-size: 13px; display: grid; gap: 3px; }
+.dd-card dl div { display: flex; justify-content: space-between; gap: 6px; border-top: 1px solid var(--mist); padding-top: 3px; }
+.dd-card dt { color: var(--rock); } .dd-card dd { margin: 0; font-weight: 700; text-align: right; }
+.dd-arrow { display: inline-block; font-weight: 900; }
+.dd-leg { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--rock); margin: 4px 0 0; }
+.dd-leg span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.dd-leg .lv-good::before { background: #1B7F3B; } .dd-leg .lv-fair::before { background: #C79100; } .dd-leg .lv-bad::before { background: var(--alert); }
+
+/* v38: embalse de Belesar */
+.emb-top { display: flex; gap: 16px; align-items: center; margin-bottom: 10px; }
+.emb-gauge { position: relative; flex: none; width: 86px; height: 120px; border: 3px solid var(--sea); border-radius: 14px 14px 18px 18px; overflow: hidden; background: var(--mist); }
+.emb-gauge i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, #4FA3D9, #1B5E8C); transition: height .6s; }
+.emb-gauge.lv-fair i { background: linear-gradient(180deg, #E7B93B, #B98A0B); } .emb-gauge.lv-bad i { background: linear-gradient(180deg, #E0675F, var(--alert)); }
+.emb-gauge b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; font-weight: 900; color: var(--ink); text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
+.emb-kv { flex: 1; }
