@@ -1,5 +1,5 @@
 /* ======================================================================
-   Pesca Galicia — zona.js (versión 38)
+   Pesca Galicia — zona.js (versión 39)
    Pestaña «Mapa»:
      · Próximos días: previsión diaria de los 6 días siguientes al consultado
        (Open-Meteo; oleaje de Open-Meteo Marine si el punto es de mar).
@@ -9,7 +9,7 @@
 'use strict';
 
 const ZONA = {
-  version: '38',
+  version: '39',
   dias: 6,
   portomarin: { lat: 42.8076, lon: -7.6158 },
   radioKm: 10,
@@ -200,4 +200,160 @@ function blockEmbalse(q, d) {
       ${link}
     </div>
   </section>`;
+}
+
+/* ---------------- Viento predominante y brújula (versión 39) ---------------- */
+
+/** Viento predominante en tu horario: media vectorial (pesada por la velocidad) */
+function windDom(q, d) {
+  const fh = d.forecast?.hourly;
+  if (!fh?.time) return null;
+  const r0 = naiveMs(`${q.date}T00:00`) + q.from * H, r1 = naiveMs(`${q.date}T00:00`) + q.to * H;
+  let x = 0, y = 0, n = 0, vs = 0, g = null;
+  fh.time.forEach((t, i) => {
+    const ms = naiveMs(t), v = fh.wind_speed_10m?.[i], dir = fh.wind_direction_10m?.[i];
+    if (ms < r0 || ms > r1 || v == null || dir == null) return;
+    const rad = (dir * Math.PI) / 180, w = Math.max(v, 0.5);
+    x += Math.sin(rad) * w; y += Math.cos(rad) * w; vs += v; n++;
+    const gg = fh.wind_gusts_10m?.[i]; if (gg != null) g = Math.max(g ?? 0, gg);
+  });
+  if (!n) return null;
+  const deg = ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
+  const constancia = Math.hypot(x, y) / (vs || 1);          // 1 = siempre del mismo lado; 0 = variable
+  return { deg, v: vs / n, gust: g, dir: compass(deg), constancia };
+}
+
+const DIR_LARGO = { N: 'Norte', NE: 'Nordeste', E: 'Este', SE: 'Sudeste', S: 'Sur', SO: 'Suroeste', SW: 'Suroeste', O: 'Oeste', W: 'Oeste', NO: 'Noroeste', NW: 'Noroeste' };
+const dirLargo = (c) => DIR_LARGO[c] || c;
+
+/** Distintivo del viento para poner encima del mapa de la zona (norte arriba) */
+function windBadge(q, d) {
+  const w = windDom(q, d);
+  if (!w) return '';
+  return `<div class="wind-badge" title="Viento predominante de ${q.from} a ${q.to} h">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><g transform="rotate(${(w.deg + 180) % 360} 20 20)"><path d="M20 4 L28 22 L21.5 19 L21.5 36 L18.5 36 L18.5 19 L12 22 Z" fill="#fff" stroke="#0E2A3F" stroke-width="1.5"/></g></svg>
+    <span><b>${esc(w.dir)}</b> ${fmtNum(w.v)} km/h${w.gust != null ? `<small>rachas ${fmtNum(w.gust)}</small>` : ''}</span></div>`;
+}
+
+/** Bloque «Viento y brújula» de la pestaña Mapa */
+function blockBrujula(q, d) {
+  const w = windDom(q, d);
+  const cf = typeof coastFacing === 'function' && d.marine?.cell && (d.marine.cellDistKm ?? 0) < 10 ? coastFacing(q.lat, q.lon) : null;
+  const ticks = Array.from({ length: 36 }, (_, i) => `<line x1="100" y1="${i % 9 === 0 ? 14 : 18}" x2="100" y2="24" transform="rotate(${i * 10} 100 100)" class="${i % 9 === 0 ? 'tk-m' : 'tk'}"/>`).join('');
+  const lbl = [['N', 0], ['E', 90], ['S', 180], ['O', 270]].map(([t, a]) => {
+    const r = (a * Math.PI) / 180, x = 100 + Math.sin(r) * 62, y = 100 - Math.cos(r) * 62;
+    return `<text x="${x.toFixed(1)}" y="${(y + 7).toFixed(1)}" class="${t === 'N' ? 'cn' : ''}">${t}</text>`;
+  }).join('');
+  const arrow = w ? `<g class="cmp-wind" transform="rotate(${(w.deg + 180) % 360} 100 100)"><path d="M100 30 L114 64 L104 59 L104 158 L96 158 L96 59 L86 64 Z"/></g>` : '';
+  const mar = cf?.deg != null ? `<g transform="rotate(${cf.deg} 100 100)"><path class="cmp-sea" d="M100 26 l6 10 h-12 z"/></g>` : '';
+  const txt = w
+    ? `Viento predominante de <b>${esc(dirLargo(w.dir))}</b> (${Math.round(w.deg)}°), ${fmtNum(w.v)} km/h de media${w.gust != null ? ` y rachas de hasta ${fmtNum(w.gust)} km/h` : ''}, de ${q.from} a ${q.to} h. La flecha señala hacia dónde sopla.${w.constancia < 0.6 ? ' <b>Viento variable</b>: cambia bastante de dirección en tu horario.' : ''}`
+    : 'Sin datos de viento para tu horario.';
+  return `<section class="block">
+    <h2>Viento y brújula <span class="src">Previsión + sensor del móvil</span></h2>
+    <div class="block-inner">
+      <div class="cmp-wrap">
+        <div class="cmp" data-cmp>
+          <svg viewBox="0 0 200 200" role="img" aria-label="Brújula con la dirección del viento">
+            <g class="cmp-dial">
+              <circle cx="100" cy="100" r="92" class="cmp-bg"/>${ticks}${lbl}${mar}${arrow}
+              <circle cx="100" cy="100" r="6" class="cmp-hub"/>
+            </g>
+            <path class="cmp-you" d="M100 2 l7 12 h-14 z"/>
+          </svg>
+          <p class="cmp-head" data-cmp-head>Norte arriba</p>
+        </div>
+        <div class="cmp-txt">
+          <p>${txt}</p>
+          ${cf?.deg != null ? `<p class="note">▲ azul pequeño: hacia dónde queda el mar abierto desde el punto (${esc(compass(cf.deg))}).</p>` : ''}
+          <button class="btn secondary" type="button" data-cmp-on>🧭 Activar la brújula del móvil</button>
+          <p class="note" data-cmp-note>Con la brújula activada, el dibujo gira para que la N apunte al norte de verdad y la marca de arriba es hacia donde miras.</p>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+/* Brújula: sensor de orientación del móvil (Android: deviceorientationabsolute; iPhone: webkitCompassHeading) */
+const CMP = { on: false, head: null };
+function cmpPaint() {
+  document.querySelectorAll('[data-cmp]').forEach((el) => {
+    const dial = el.querySelector('.cmp-dial'), h = el.querySelector('[data-cmp-head]');
+    if (CMP.head == null) { dial?.removeAttribute('transform'); if (h) h.textContent = CMP.on ? 'Esperando al sensor…' : 'Norte arriba'; return; }
+    dial?.setAttribute('transform', `rotate(${-CMP.head} 100 100)`);
+    if (h) h.textContent = `Miras al ${dirLargo(compass(CMP.head))} (${Math.round(CMP.head)}°)`;
+  });
+}
+function cmpOnEvent(e) {
+  let hd = null;
+  if (typeof e.webkitCompassHeading === 'number') hd = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) hd = 360 - e.alpha;
+  if (hd == null) return;
+  const so = (screen.orientation?.angle || 0);
+  CMP.head = (hd + so + 360) % 360;
+  if (!CMP.raf) CMP.raf = requestAnimationFrame(() => { CMP.raf = 0; cmpPaint(); });
+}
+async function cmpStart() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') toast('El navegador no ha dado permiso para la brújula; se intenta igualmente.');
+    }
+  } catch { /* sigue */ }
+  CMP.on = true;
+  window.addEventListener('deviceorientationabsolute', cmpOnEvent);
+  window.addEventListener('deviceorientation', cmpOnEvent);
+  document.querySelectorAll('[data-cmp-on]').forEach((b) => { b.textContent = '🧭 Brújula activada'; b.disabled = true; });
+  cmpPaint();
+  setTimeout(() => { if (CMP.head == null) { document.querySelectorAll('[data-cmp-note]').forEach((n) => (n.textContent = 'El móvil no está enviando la orientación (puede que no tenga brújula o que el navegador no la deje usar). Si la tiene, muévelo en forma de ocho para calibrarla.')); } }, 4000);
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-cmp-on]')) cmpStart(); }, true);   // en captura: el informe para la propagación de algunos clics
+
+/* ---------------- Tu posición en el mapa principal (versión 39) ---------------- */
+const YOU = { marker: null, circle: null, watch: null, last: null };
+function youIcon() { return L.divIcon({ className: '', html: '<div class="you-dot"><i></i></div>', iconSize: [22, 22], iconAnchor: [11, 11] }); }
+function youShow(lat, lon, acc) {
+  const map = state.map;
+  if (!map) return;
+  YOU.last = { lat, lon, acc };
+  if (!YOU.marker) {
+    YOU.circle = L.circle([lat, lon], { radius: acc || 30, color: '#1E88E5', weight: 1, fillColor: '#1E88E5', fillOpacity: 0.12, interactive: false }).addTo(map);
+    YOU.marker = L.marker([lat, lon], { icon: youIcon(), zIndexOffset: 500, title: 'Estás aquí' }).addTo(map);
+    YOU.marker.bindPopup(() => `<b>Estás aquí</b><br><small>± ${Math.round(YOU.last?.acc || 0)} m</small><br><button type="button" class="btn primary btn-sm" data-use-you>Elegir este punto</button>`);
+    YOU.marker.on('popupopen', (e) => { const b = e.popup.getElement()?.querySelector('[data-use-you]'); if (b) b.onclick = () => { setPoint(YOU.last.lat, YOU.last.lon, true); map.closePopup(); }; });
+  } else {
+    YOU.marker.setLatLng([lat, lon]); YOU.circle.setLatLng([lat, lon]).setRadius(acc || 30);
+  }
+}
+function youWatch() {
+  if (YOU.watch != null || !navigator.geolocation) return;
+  YOU.watch = navigator.geolocation.watchPosition(
+    (p) => youShow(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+    () => { /* sin permiso o sin señal: no se muestra */ },
+    { enableHighAccuracy: true, maximumAge: 20000, timeout: 30000 });
+}
+function youStop() { if (YOU.watch != null) { navigator.geolocation.clearWatch(YOU.watch); YOU.watch = null; } }
+/** Botón en el mapa para centrar en tu posición */
+function youControl() {
+  if (!state.map || YOU.ctl) return;
+  const C = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const b = L.DomUtil.create('button', 'you-ctl leaflet-bar');
+      b.type = 'button'; b.title = 'Mostrar dónde estoy'; b.setAttribute('aria-label', 'Mostrar dónde estoy'); b.innerHTML = '◎';
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = () => {
+        youWatch();
+        if (YOU.last) { state.map.setView([YOU.last.lat, YOU.last.lon], Math.max(state.map.getZoom(), 14)); YOU.marker?.openPopup(); return; }
+        toast('Buscando tu posición…');
+        navigator.geolocation?.getCurrentPosition((p) => { youShow(p.coords.latitude, p.coords.longitude, p.coords.accuracy); state.map.setView([p.coords.latitude, p.coords.longitude], 15); YOU.marker?.openPopup(); },
+          (err) => toast(err.code === 1 ? 'Permiso de ubicación denegado. Actívalo en el navegador.' : 'No se pudo obtener la posición.'), { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+      };
+      return b;
+    },
+  });
+  YOU.ctl = new C().addTo(state.map);
+  // Si ya diste permiso de ubicación, el punto azul sale solo (sin preguntar)
+  try { navigator.permissions?.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') youWatch(); }); } catch { /* nada */ }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) youStop(); else if (YOU.marker) youWatch(); });
 }

@@ -799,3 +799,29 @@ button, select, input { font: inherit; color: inherit; }
 .emb-gauge.lv-fair i { background: linear-gradient(180deg, #E7B93B, #B98A0B); } .emb-gauge.lv-bad i { background: linear-gradient(180deg, #E0675F, var(--alert)); }
 .emb-gauge b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; font-weight: 900; color: var(--ink); text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
 .emb-kv { flex: 1; }
+
+/* v39: viento sobre el mapa de la zona, brújula y punto azul */
+.zone-wrap { position: relative; }
+.wind-badge { position: absolute; left: 10px; top: 10px; z-index: 500; display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: 14px;
+  background: rgba(14,42,63,.86); color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.3); pointer-events: none; }
+.wind-badge svg { width: 38px; height: 38px; flex: none; }
+.wind-badge span { display: flex; flex-direction: column; font-size: 14px; line-height: 1.15; } .wind-badge b { font-size: 17px; } .wind-badge small { opacity: .85; font-size: 12px; }
+.cmp-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.cmp { flex: none; width: 200px; margin: 0 auto; text-align: center; }
+.cmp svg { width: 200px; height: 200px; display: block; }
+.cmp-dial { transition: transform .25s linear; }
+.cmp-bg { fill: var(--paper); stroke: var(--sea); stroke-width: 4; }
+.cmp .tk { stroke: var(--rock); stroke-width: 1.5; } .cmp .tk-m { stroke: var(--ink); stroke-width: 3; }
+.cmp text { font: 800 20px/1 system-ui, sans-serif; fill: var(--ink); text-anchor: middle; } .cmp text.cn { fill: var(--alert); font-size: 24px; }
+.cmp-wind path { fill: var(--sea); stroke: #fff; stroke-width: 2; }
+.cmp-sea { fill: #1E88E5; }
+.cmp-hub { fill: var(--ink); }
+.cmp-you { fill: var(--alert); }
+.cmp-head { margin: 4px 0 0; font-weight: 800; font-size: 14px; }
+.cmp-txt { flex: 1; min-width: 200px; }
+.cmp-txt p { margin: 0 0 8px; }
+.you-ctl { width: 36px; height: 36px; background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 6px; font-size: 22px; line-height: 1; color: #1E88E5; cursor: pointer; }
+.you-dot { width: 22px; height: 22px; border-radius: 50%; background: rgba(30,136,229,.25); display: grid; place-items: center; animation: youPulse 2s infinite; }
+.you-dot i { width: 14px; height: 14px; border-radius: 50%; background: #1E88E5; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+@keyframes youPulse { 0% { box-shadow: 0 0 0 0 rgba(30,136,229,.45); } 70% { box-shadow: 0 0 0 14px rgba(30,136,229,0); } 100% { box-shadow: 0 0 0 0 rgba(30,136,229,0); } }
+.btn-sm { min-height: 34px; padding: 4px 12px; font-size: 14px; margin-top: 6px; }

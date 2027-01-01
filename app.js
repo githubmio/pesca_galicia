@@ -54,8 +54,8 @@ const PORTS = [
 ];
 
 /* Versión de la app. Si index.html o lubina.js son de otra versión, la app avisa. */
-const APP_VERSION = '38';
-const APP_DATE = '31 dic 2026';   // fecha de esta versión: se muestra junto al número
+const APP_VERSION = '39';
+const APP_DATE = '1 ene 2027';   // fecha de esta versión: se muestra junto al número
 
 const LS = {
   spots: 'pg.spots',
@@ -205,6 +205,7 @@ function initMap() {
   });
   osm.on('tileload', () => (osmErrors = 0));
   L.control.zoom({ position: 'topright' }).addTo(state.map);
+  if (typeof youControl === 'function') youControl();   // punto azul «Estás aquí» (zona.js)
 
   state.map.on('click', (e) => setPoint(e.latlng.lat, e.latlng.lng));
 
@@ -245,7 +246,7 @@ function locateMe() {
   if (!navigator.geolocation) return toast('Este dispositivo no tiene GPS disponible.');
   toast('Buscando tu posición…');
   navigator.geolocation.getCurrentPosition(
-    (pos) => { setPoint(pos.coords.latitude, pos.coords.longitude, true); toast('Posición encontrada.'); },
+    (pos) => { setPoint(pos.coords.latitude, pos.coords.longitude, true); if (typeof youShow === 'function') { youShow(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy); youWatch(); } toast('Posición encontrada.'); },
     (err) => toast(err.code === 1 ? 'Permiso de ubicación denegado. Actívalo en el navegador.' : 'No se pudo obtener la posición. Prueba en exterior.'),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
   );
@@ -1333,6 +1334,7 @@ function render(q, d, fromCache) {
     ['Temporales recientes', 'horas', () => blockTemporal(q, d)],
     ['Calendario de actividad', 'horas', () => (typeof blockActividad === 'function' ? blockActividad(q, d) : '')],
     ['Zona seleccionada', 'mapa', () => blockMap(q, d)],
+    ['Viento y brújula', 'mapa', () => (typeof blockBrujula === 'function' ? blockBrujula(q, d) : '')],
     ['Resumen del día', 'mapa', () => blockA(q, d)],
     ['Próximos días', 'mapa', () => (typeof blockDias === 'function' ? blockDias(q, d) : '')],
     ['Embalse de Belesar', 'mapa', () => (typeof blockEmbalse === 'function' && (d.embalse !== undefined || embalseZona(q)) ? blockEmbalse(q, d) : '')],
@@ -1397,7 +1399,7 @@ function blockMap(q, d) {
   return `
   <section class="block">
     <h2>Zona seleccionada <span class="src">${online ? 'Google Maps' : 'Mapa guardado'}</span></h2>
-    ${view}
+    <div class="zone-wrap">${view}${typeof windBadge === 'function' ? windBadge(q, d) : ''}</div>
     <div class="block-inner zone-foot">
       <span class="zone-coords">${q.lat.toFixed(5)}, ${q.lon.toFixed(5)}</span>
       <a class="btn secondary btn-a" href="${open}" target="_blank" rel="noopener">Abrir en Google Maps</a>
