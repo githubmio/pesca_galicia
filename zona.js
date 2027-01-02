@@ -1,5 +1,5 @@
 /* ======================================================================
-   Pesca Galicia — zona.js (versión 39)
+   Pesca Galicia — zona.js (versión 40)
    Pestaña «Mapa»:
      · Próximos días: previsión diaria de los 6 días siguientes al consultado
        (Open-Meteo; oleaje de Open-Meteo Marine si el punto es de mar).
@@ -9,7 +9,7 @@
 'use strict';
 
 const ZONA = {
-  version: '39',
+  version: '40',
   dias: 6,
   portomarin: { lat: 42.8076, lon: -7.6158 },
   radioKm: 10,
@@ -239,35 +239,50 @@ function windBadge(q, d) {
 function blockBrujula(q, d) {
   const w = windDom(q, d);
   const cf = typeof coastFacing === 'function' && d.marine?.cell && (d.marine.cellDistKm ?? 0) < 10 ? coastFacing(q.lat, q.lon) : null;
-  const ticks = Array.from({ length: 36 }, (_, i) => `<line x1="100" y1="${i % 9 === 0 ? 14 : 18}" x2="100" y2="24" transform="rotate(${i * 10} 100 100)" class="${i % 9 === 0 ? 'tk-m' : 'tk'}"/>`).join('');
-  const lbl = [['N', 0], ['E', 90], ['S', 180], ['O', 270]].map(([t, a]) => {
-    const r = (a * Math.PI) / 180, x = 100 + Math.sin(r) * 62, y = 100 - Math.cos(r) * 62;
-    return `<text x="${x.toFixed(1)}" y="${(y + 7).toFixed(1)}" class="${t === 'N' ? 'cn' : ''}">${t}</text>`;
+  // v40: diseño «B · bisel de navegación»: bisel oscuro graduado, esfera clara, aguja bicolor
+  const P = (a, r) => { const t = (a * Math.PI) / 180; return [(100 + Math.sin(t) * r).toFixed(1), (100 - Math.cos(t) * r).toFixed(1)]; };
+  const ticks = Array.from({ length: 72 }, (_, i) => {
+    const a = i * 5; if (a % 90 === 0) return '';
+    const major = a % 30 === 0, [x1, y1] = P(a, major ? 76 : 80), [x2, y2] = P(a, 88);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${major ? 'tk-m' : 'tk'}"/>`;
   }).join('');
-  const arrow = w ? `<g class="cmp-wind" transform="rotate(${(w.deg + 180) % 360} 100 100)"><path d="M100 30 L114 64 L104 59 L104 158 L96 158 L96 59 L86 64 Z"/></g>` : '';
-  const mar = cf?.deg != null ? `<g transform="rotate(${cf.deg} 100 100)"><path class="cmp-sea" d="M100 26 l6 10 h-12 z"/></g>` : '';
+  const nums = [[0, '0'], [30, '30'], [60, '60'], [90, '90'], [120, '120'], [150, '150'], [180, '180'], [210, '210'], [240, '240'], [270, '270'], [300, '300'], [330, '330']]
+    .map(([a, t]) => { const [x, y] = P(a, a % 90 === 0 ? 82 : 66); return a % 90 === 0 ? `<text x="${x}" y="${(+y + 4.5).toFixed(1)}" class="bz-n">${t}</text>` : `<text x="${x}" y="${(+y + 3.5).toFixed(1)}" class="dl-n">${t}</text>`; }).join('');
+  const lbl = [['N', 0], ['E', 90], ['S', 180], ['O', 270]].map(([t, a]) => { const [x, y] = P(a, 48); return `<text x="${x}" y="${(+y + 7).toFixed(1)}" class="dl-l${t === 'N' ? ' cn' : ''}">${t}</text>`; }).join('');
+  const viento = w ? `<g transform="rotate(${w.deg} 100 100)"><path class="bz-wind" d="M89 -9 h22 l-11 15 z"/></g>
+    <g transform="rotate(${(w.deg + 180) % 360} 100 100)"><path class="bz-wind2" d="M93 6 h14 l-7 -12 z"/></g>` : '';
+  const mar = cf?.deg != null ? `<g transform="rotate(${cf.deg} 100 100)"><circle class="cmp-sea" cx="100" cy="41" r="3.5"/></g>` : '';
   const txt = w
-    ? `Viento predominante de <b>${esc(dirLargo(w.dir))}</b> (${Math.round(w.deg)}°), ${fmtNum(w.v)} km/h de media${w.gust != null ? ` y rachas de hasta ${fmtNum(w.gust)} km/h` : ''}, de ${q.from} a ${q.to} h. La flecha señala hacia dónde sopla.${w.constancia < 0.6 ? ' <b>Viento variable</b>: cambia bastante de dirección en tu horario.' : ''}`
+    ? `Viento predominante de <b>${esc(dirLargo(w.dir))}</b> (${Math.round(w.deg)}°), ${fmtNum(w.v)} km/h de media${w.gust != null ? ` y rachas de hasta ${fmtNum(w.gust)} km/h` : ''}, de ${q.from} a ${q.to} h.${w.constancia < 0.6 ? ' <b>Viento variable</b>: cambia bastante de dirección en tu horario.' : ''}`
     : 'Sin datos de viento para tu horario.';
   return `<section class="block">
     <h2>Viento y brújula <span class="src">Previsión + sensor del móvil</span></h2>
     <div class="block-inner">
       <div class="cmp-wrap">
-        <div class="cmp" data-cmp>
-          <svg viewBox="0 0 200 200" role="img" aria-label="Brújula con la dirección del viento">
+        <div class="cmp cmp-b" data-cmp>
+          <svg viewBox="-12 -12 224 224" role="img" aria-label="Brújula de navegación con la dirección del viento">
             <g class="cmp-dial">
-              <circle cx="100" cy="100" r="92" class="cmp-bg"/>${ticks}${lbl}${mar}${arrow}
-              <circle cx="100" cy="100" r="6" class="cmp-hub"/>
+              <circle cx="100" cy="100" r="99" class="bz"/>
+              <circle cx="100" cy="100" r="74" class="dl"/>
+              ${ticks}${nums}${lbl}${mar}${viento}
             </g>
-            <path class="cmp-you" d="M100 2 l7 12 h-14 z"/>
+            <g class="cmp-needle" data-needle>
+              <path d="M100 63 l7 37 h-14 z" class="nd-n"/><path d="M100 137 l7 -37 h-14 z" class="nd-s"/>
+              <circle cx="100" cy="100" r="6" class="nd-hub"/><circle cx="100" cy="100" r="2.4" class="nd-dot"/>
+            </g>
+            <path class="cmp-you" d="M100 -12 l0 0"/>
           </svg>
           <p class="cmp-head" data-cmp-head>Norte arriba</p>
         </div>
         <div class="cmp-txt">
           <p>${txt}</p>
-          ${cf?.deg != null ? `<p class="note">▲ azul pequeño: hacia dónde queda el mar abierto desde el punto (${esc(compass(cf.deg))}).</p>` : ''}
+          <ul class="cmp-leg">
+            ${w ? '<li><i class="lg-w"></i>Triángulo naranja: <b>de dónde viene</b> el viento; el pequeño del lado contrario, hacia dónde sopla.</li>' : ''}
+            <li><i class="lg-n"></i>Punta roja de la aguja: el norte.</li>
+            ${cf?.deg != null ? `<li><i class="lg-s"></i>Punto azul: hacia dónde queda el mar abierto (${esc(compass(cf.deg))}).</li>` : ''}
+          </ul>
           <button class="btn secondary" type="button" data-cmp-on>🧭 Activar la brújula del móvil</button>
-          <p class="note" data-cmp-note>Con la brújula activada, el dibujo gira para que la N apunte al norte de verdad y la marca de arriba es hacia donde miras.</p>
+          <p class="note" data-cmp-note>Con la brújula activada, la esfera gira para que la N y la aguja apunten al norte de verdad; arriba queda siempre hacia donde miras.</p>
         </div>
       </div>
     </div>
@@ -279,8 +294,9 @@ const CMP = { on: false, head: null };
 function cmpPaint() {
   document.querySelectorAll('[data-cmp]').forEach((el) => {
     const dial = el.querySelector('.cmp-dial'), h = el.querySelector('[data-cmp-head]');
-    if (CMP.head == null) { dial?.removeAttribute('transform'); if (h) h.textContent = CMP.on ? 'Esperando al sensor…' : 'Norte arriba'; return; }
+    if (CMP.head == null) { dial?.removeAttribute('transform'); el.querySelector('[data-needle]')?.removeAttribute('transform'); if (h) h.textContent = CMP.on ? 'Esperando al sensor…' : 'Norte arriba'; return; }
     dial?.setAttribute('transform', `rotate(${-CMP.head} 100 100)`);
+    el.querySelector('[data-needle]')?.setAttribute('transform', `rotate(${-CMP.head} 100 100)`);
     if (h) h.textContent = `Miras al ${dirLargo(compass(CMP.head))} (${Math.round(CMP.head)}°)`;
   });
 }

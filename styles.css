@@ -825,3 +825,27 @@ button, select, input { font: inherit; color: inherit; }
 .you-dot i { width: 14px; height: 14px; border-radius: 50%; background: #1E88E5; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 @keyframes youPulse { 0% { box-shadow: 0 0 0 0 rgba(30,136,229,.45); } 70% { box-shadow: 0 0 0 14px rgba(30,136,229,0); } 100% { box-shadow: 0 0 0 0 rgba(30,136,229,0); } }
 .btn-sm { min-height: 34px; padding: 4px 12px; font-size: 14px; margin-top: 6px; }
+
+/* v40: brújula diseño B (bisel de navegación) */
+.cmp-b svg { width: 220px; height: 220px; }
+.cmp-b .bz-wind2 { fill: none; stroke: #F3A712; stroke-width: 2; }
+.cmp-b .bz { fill: #0E2A3F; }
+.cmp-b .dl { fill: #F4F7F8; }
+.cmp-b .tk { stroke: #9FB6C6; stroke-width: 1; }
+.cmp-b .tk-m { stroke: #FFFFFF; stroke-width: 2; }
+.cmp-b .bz-n { font: 700 11px/1 system-ui, sans-serif; fill: #FFFFFF; text-anchor: middle; }
+.cmp-b .dl-n { font: 600 9px/1 system-ui, sans-serif; fill: #6B8494; text-anchor: middle; }
+.cmp-b .dl-l { font: 800 19px/1 system-ui, sans-serif; fill: #0E2A3F; text-anchor: middle; }
+.cmp-b .dl-l.cn { fill: #C0392B; }
+.cmp-b .bz-wind { fill: #F3A712; stroke: #0E2A3F; stroke-width: 1; }
+.cmp-b .cmp-wind path { fill: #F3A712; stroke: #fff; stroke-width: 1; opacity: .95; }
+.cmp-b .cmp-sea { fill: #1E88E5; stroke: #fff; stroke-width: 1.5; }
+.cmp-b .nd-n { fill: #C0392B; } .cmp-b .nd-s { fill: #B8C4CC; }
+.cmp-b .nd-hub { fill: #0E2A3F; } .cmp-b .nd-dot { fill: #F4F7F8; }
+.cmp-b .cmp-needle { transition: transform .25s linear; }
+.cmp-b .cmp-you { fill: #C0392B; }
+.cmp-leg { list-style: none; padding: 0; margin: 0 0 10px; font-size: 14px; display: grid; gap: 4px; }
+.cmp-leg i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.cmp-leg .lg-w { background: #F3A712; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.cmp-leg .lg-n { background: #C0392B; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.cmp-leg .lg-s { background: #1E88E5; border-radius: 50%; }

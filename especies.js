@@ -10,7 +10,7 @@
 'use strict';
 
 const ESPECIES = {
-  version: '39',
+  version: '40',
 
   ART: { lubina: 'la lubina', sargo: 'el sargo', dorada: 'la dorada', calamar: 'el calamar', choco: 'el choco', pulpo: 'el pulpo' },
   /** Cefalópodos: se ven juntos en la subpestaña «Cefalópodos» */

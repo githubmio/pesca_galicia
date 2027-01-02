@@ -17,7 +17,7 @@
 'use strict';
 
 const CAPTURAS = {
-  version: '39',
+  version: '40',
   entornos: ['Playa', 'Espigón', 'Rocas', 'Mar', 'Puerto', 'Embarcación'],   // v31: «Mar» se desglosa en Playa, Espigón y Rocas
   minN: 3,               // salidas mínimas para sacar una conclusión de un grupo
   ratio: 1.3,            // un grupo destaca si rinde un 30 % más que la media
